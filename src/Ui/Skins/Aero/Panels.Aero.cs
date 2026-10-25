@@ -48,24 +48,27 @@ public sealed partial class TheaterBar
             go = _ui.Button95("thb95.go", new RectangleF(x, by, Go95W, 22), "&Theater", true, true, false, W95Icons.Id.Theater);
             x += Go95W + 3;
         }
-        // a light divider in the glass, then the settings: two sliders and a check box
-        _p.Fill(new RectangleF(x + 2, 5, 1, H95 - 10), Theme.WithAlpha(0xFF3E5A7E, 0.45f));
-        _p.Fill(new RectangleF(x + 3, 5, 1, H95 - 10), Theme.WithAlpha(0xFFFFFFFF, 0.65f));
-        x += 8;
+        // a light divider in the glass, then the settings: two sliders and a check box (theater mode only: Relayout)
         bool changed = false;
-        sk.GlowText(_p, "Dim:", new RectangleF(x, 10, DimW95 + 2, 15), 0xFF000000, Ui.F95);
-        x += DimW95;
-        float dim = C.Dim;
-        if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
-        x += Track95W + 8;
-        sk.GlowText(_p, "Size:", new RectangleF(x, 10, SizeW95 + 2, 15), 0xFF000000, Ui.F95);
-        x += SizeW95;
-        float size = SizeNow;
-        if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
-        x += Track95W + 8;
-        bool curved = C.Curved;
-        if (_ui.Check95("thb95.curve", x, 11, "&Curved", ref curved)) { C.Curved = curved; changed = true; }
-        x += 19 + _ui.LabelWidth95("Curved") + 10;
+        if (_theater)
+        {
+            _p.Fill(new RectangleF(x + 2, 5, 1, H95 - 10), Theme.WithAlpha(0xFF3E5A7E, 0.45f));
+            _p.Fill(new RectangleF(x + 3, 5, 1, H95 - 10), Theme.WithAlpha(0xFFFFFFFF, 0.65f));
+            x += 8;
+            sk.GlowText(_p, "Dim:", new RectangleF(x, 10, DimW95 + 2, 15), 0xFF000000, Ui.F95);
+            x += DimW95;
+            float dim = C.Dim;
+            if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
+            x += Track95W + 8;
+            sk.GlowText(_p, "Size:", new RectangleF(x, 10, SizeW95 + 2, 15), 0xFF000000, Ui.F95);
+            x += SizeW95;
+            float size = SizeNow;
+            if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
+            x += Track95W + 8;
+            bool curved = C.Curved;
+            if (_ui.Check95("thb95.curve", x, 11, "&Curved", ref curved)) { C.Curved = curved; changed = true; }
+            x += 19 + _ui.LabelWidth95("Curved") + 10;
+        }
         bool kb = _ui.Button95("thb95.kb", new RectangleF(x, by, Kb95W, 22), "&Keyboard", true, false, KbOn, W95Icons.Id.Keyboard);
         x += Kb95W + 3;
         if (_theater) exit = _ui.Button95("thb95.x", new RectangleF(x, by, Exit95W, 22), "Exit");

@@ -56,6 +56,16 @@ static class TheaterTest
         void Ck(string name, bool ok) { Log.Info($"theatertest: {(ok ? "ok  " : "FAIL")} {name}"); if (!ok) fails++; }
         static bool Near(float a, float b, float tol = 0.01f) => MathF.Abs(a - b) <= tol;
 
+        // the bar under the middle monitor is there outside theater mode however long the PC has been up (Erik 10-25: timed as now - 0.4,
+        // it never came while Clock.Now sat in 2^16..2^18 s - 52 h up then); the laser's dwell still holds off a beam passing the bottom
+        foreach (double up in new[] { 4096 + 1.1, 16384 + 5.5, 65536 + 77.7, 131072 + 123.4567, 187975.9, 1048576 + 3.3 })
+        {
+            double ls = -1, ls2 = -1;
+            bool always = OrbitApp.BarLowerNow(true, false, false, up, ref ls);
+            bool first = OrbitApp.BarLowerNow(false, true, false, up, ref ls2), kept = OrbitApp.BarLowerNow(false, true, false, up + 0.41, ref ls2);
+            Ck($"bar at {up / 3600:0.0} h up: always there {always}, a passing beam waits {!first}, kept 0.41 s it opens {kept}", always && !first && kept);
+        }
+
         var vr = new VrSession();
         var head = new Vector3(0.3f, 1.6f, -0.2f);
         vr.Device[0] = Matrix4x4.CreateRotationY(0.5f) * Matrix4x4.CreateTranslation(head);     // looking level, turned a little
@@ -163,7 +173,7 @@ static class TheaterTest
         using var bar = new TheaterBar(gpu, painter, app);
         var choices = new List<ITheaterScreen> { a, b, c, new FakeScreen { Name = "YouTube - Lofi hip hop radio - beats to relax/study to - Mozilla Firefox" } };
         var view = new TheaterView { Size = 2.8f };
-        foreach (var style in new[] { "modern", "classic" })
+        foreach (var style in new[] { "modern", CyberHud.Id, "classic", "xp", "aero", "mac", "terminal" })      // (every style: each draws its own bar)
         {
             app.Data.Appearance.Style = style;
             Theme.Apply(app.Data.Appearance);

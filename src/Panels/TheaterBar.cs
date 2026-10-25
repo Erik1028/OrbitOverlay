@@ -204,15 +204,17 @@ public sealed partial class TheaterBar : IPointerTarget, IDisposable
     {
         _layoutKey = key;
         int n = _choices.Count;
+        // the settings (Dim, Size, Curved) only in theater mode (Erik 10-25: "a theater mode sliderei ... akkor is ott vannak a monitor
+        // alatt amikor a theater mode nincs is aktiválva") - under a monitor: the Theater button and the keyboard (Settings > Layouts has them)
         if (Theme.Classic)
         {
-            _w95 = (int)MathF.Ceiling(4 + (_theater ? n * (Btn95W + 3) : Go95W + 3) + SettingsWidth95() + Kb95W + 3 + (_theater ? Exit95W + 3 : 0) + 4);
+            _w95 = (int)MathF.Ceiling(4 + (_theater ? n * (Btn95W + 3) : Go95W + 3) + (_theater ? SettingsWidth95() : 0) + Kb95W + 3 + (_theater ? Exit95W + 3 : 0) + 4);
             SkinTheaterWidth(ref _w95);     // a style laying the bar out its own way (ScreenHooks.cs)
             _tw = _w95 * 2; _th = H95 * 2;
         }
         else
         {
-            _tw = Pad + (_theater ? n * (ChipW + Gap) : GoW + Gap) + MediaW + SliderW + Gap + SliderW + Gap + CurveW + Gap + (H - 2 * Pad) +
+            _tw = Pad + (_theater ? n * (ChipW + Gap) : GoW + Gap) + MediaW + (_theater ? SliderW + Gap + SliderW + Gap + CurveW + Gap : 0) + (H - 2 * Pad) +
                   (_theater ? Gap + (H - 2 * Pad) : 0) + Pad;      // MediaW: Cyber's media part in theater mode (TheaterBarMedia.cs), else 0
             _th = H;
         }
@@ -304,20 +306,23 @@ public sealed partial class TheaterBar : IPointerTarget, IDisposable
             _p.Text("Theater", new RectangleF(r.X + 54, r.Y, r.Width - 62, r.Height), Theme.OnAccent, 18, FontWeight.SemiBold);
             x += GoW + Gap;
         }
-        // the settings, on a slightly lighter pill
-        var g = new RectangleF(x, Pad, SliderW + Gap + SliderW + Gap + CurveW, ch);
-        _p.Fill(g, Theme.WithAlpha(Theme.Panel3, 0.55f), ch / 2);
+        // the settings, on a slightly lighter pill (theater mode only: Relayout)
         bool changed = false;
-        float dim = C.Dim;
-        if (_ui.Slider("thb.dim", new RectangleF(g.X + 14, Pad + 2, SliderW - 14, ch - 4), "Dim", ref dim, 0, 0.9f, v => $"{v * 100:0} %"))
-        { C.Dim = dim; changed = true; }
-        float size = SizeNow;
-        if (_ui.Slider("thb.size", new RectangleF(g.X + SliderW + Gap, Pad + 2, SliderW, ch - 4), "Size", ref size, Theater.MinWidth, Theater.MaxWidth, v => $"{v:0.0} m"))
-        { C.Width = size; changed = true; }
-        bool curved = C.Curved;
-        if (_ui.Toggle("thb.curve", new RectangleF(g.X + 2 * (SliderW + Gap), Pad, CurveW - 10, ch), "Curved", ref curved))
-        { C.Curved = curved; changed = true; }
-        x = g.Right + Gap;
+        if (_theater)
+        {
+            var g = new RectangleF(x, Pad, SliderW + Gap + SliderW + Gap + CurveW, ch);
+            _p.Fill(g, Theme.WithAlpha(Theme.Panel3, 0.55f), ch / 2);
+            float dim = C.Dim;
+            if (_ui.Slider("thb.dim", new RectangleF(g.X + 14, Pad + 2, SliderW - 14, ch - 4), "Dim", ref dim, 0, 0.9f, v => $"{v * 100:0} %"))
+            { C.Dim = dim; changed = true; }
+            float size = SizeNow;
+            if (_ui.Slider("thb.size", new RectangleF(g.X + SliderW + Gap, Pad + 2, SliderW, ch - 4), "Size", ref size, Theater.MinWidth, Theater.MaxWidth, v => $"{v:0.0} m"))
+            { C.Width = size; changed = true; }
+            bool curved = C.Curved;
+            if (_ui.Toggle("thb.curve", new RectangleF(g.X + 2 * (SliderW + Gap), Pad, CurveW - 10, ch), "Curved", ref curved))
+            { C.Curved = curved; changed = true; }
+            x = g.Right + Gap;
+        }
         // the keyboard: lit while it is shown
         bool kbOn = KbOn;
         var kr = new RectangleF(x, Pad, ch, ch);
@@ -372,24 +377,27 @@ public sealed partial class TheaterBar : IPointerTarget, IDisposable
             go = _ui.Button95("thb95.go", new RectangleF(x, by, Go95W, 22), "&Theater", true, true, false, W95Icons.Id.Theater);
             x += Go95W + 3;
         }
-        // an etched divider, then the settings: two trackbars and a check box
-        _p.Fill(new RectangleF(x + 2, 4, 1, H95 - 8), 0xFF808080);
-        _p.Fill(new RectangleF(x + 3, 4, 1, H95 - 8), 0xFFFFFFFF);
-        x += 8;
+        // an etched divider, then the settings: two trackbars and a check box (theater mode only: Relayout)
         bool changed = false;
-        _ui.Label95("&Dim:", new RectangleF(x, 10, DimW95, 15));
-        x += DimW95;
-        float dim = C.Dim;
-        if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
-        x += Track95W + 8;
-        _ui.Label95("&Size:", new RectangleF(x, 10, SizeW95, 15));
-        x += SizeW95;
-        float size = SizeNow;
-        if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
-        x += Track95W + 8;
-        bool curved = C.Curved;
-        if (_ui.Check95("thb95.curve", x, 11, "&Curved", ref curved)) { C.Curved = curved; changed = true; }
-        x += 19 + _ui.LabelWidth95("Curved") + 10;
+        if (_theater)
+        {
+            _p.Fill(new RectangleF(x + 2, 4, 1, H95 - 8), 0xFF808080);
+            _p.Fill(new RectangleF(x + 3, 4, 1, H95 - 8), 0xFFFFFFFF);
+            x += 8;
+            _ui.Label95("&Dim:", new RectangleF(x, 10, DimW95, 15));
+            x += DimW95;
+            float dim = C.Dim;
+            if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
+            x += Track95W + 8;
+            _ui.Label95("&Size:", new RectangleF(x, 10, SizeW95, 15));
+            x += SizeW95;
+            float size = SizeNow;
+            if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
+            x += Track95W + 8;
+            bool curved = C.Curved;
+            if (_ui.Check95("thb95.curve", x, 11, "&Curved", ref curved)) { C.Curved = curved; changed = true; }
+            x += 19 + _ui.LabelWidth95("Curved") + 10;
+        }
         // the keyboard: a push button that stays pushed in while the keyboard is shown
         bool kb = _ui.Button95("thb95.kb", new RectangleF(x, by, Kb95W, 22), "&Keyboard", true, false, KbOn, W95Icons.Id.Keyboard);
         x += Kb95W + 3;

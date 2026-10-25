@@ -61,22 +61,25 @@ public sealed partial class TheaterBar
             _p.Text("THEATER", new RectangleF(r.X + 54, r.Y, r.Width - 62, r.Height), CyberHud.Ink, 19, FontWeight.Bold);
             x += GoW + Gap;
         }
-        // the settings, on a dark well
-        var g = new RectangleF(x, Pad, SliderW + Gap + SliderW + Gap + CurveW, ch);
-        _p.FillCut(g, CyberHud.Page, 0, 0, 10, 0);
-        _p.StrokeCut(RectangleF.Inflate(g, -0.6f, -0.6f), CyberHud.Line, 1.25f, 0, 0, 9.7f, 0);
-        CyberHud.Brackets(_p, g, CyberHud.Frame, 8, 3, 1.5f);
+        // the settings, on a dark well (theater mode only: Relayout)
         bool changed = false;
-        float dim = C.Dim;
-        if (_ui.Slider("thb.dim", new RectangleF(g.X + 14, Pad + 2, SliderW - 14, ch - 4), "Dim", ref dim, 0, 0.9f, v => $"{v * 100:0} %"))
-        { C.Dim = dim; changed = true; }
-        float size = SizeNow;
-        if (_ui.Slider("thb.size", new RectangleF(g.X + SliderW + Gap, Pad + 2, SliderW, ch - 4), "Size", ref size, Theater.MinWidth, Theater.MaxWidth, v => $"{v:0.0} m"))
-        { C.Width = size; changed = true; }
-        bool curved = C.Curved;
-        if (_ui.Toggle("thb.curve", new RectangleF(g.X + 2 * (SliderW + Gap), Pad, CurveW - 10, ch), "Curved", ref curved))
-        { C.Curved = curved; changed = true; }
-        x = g.Right + Gap;
+        if (_theater)
+        {
+            var g = new RectangleF(x, Pad, SliderW + Gap + SliderW + Gap + CurveW, ch);
+            _p.FillCut(g, CyberHud.Page, 0, 0, 10, 0);
+            _p.StrokeCut(RectangleF.Inflate(g, -0.6f, -0.6f), CyberHud.Line, 1.25f, 0, 0, 9.7f, 0);
+            CyberHud.Brackets(_p, g, CyberHud.Frame, 8, 3, 1.5f);
+            float dim = C.Dim;
+            if (_ui.Slider("thb.dim", new RectangleF(g.X + 14, Pad + 2, SliderW - 14, ch - 4), "Dim", ref dim, 0, 0.9f, v => $"{v * 100:0} %"))
+            { C.Dim = dim; changed = true; }
+            float size = SizeNow;
+            if (_ui.Slider("thb.size", new RectangleF(g.X + SliderW + Gap, Pad + 2, SliderW, ch - 4), "Size", ref size, Theater.MinWidth, Theater.MaxWidth, v => $"{v:0.0} m"))
+            { C.Width = size; changed = true; }
+            bool curved = C.Curved;
+            if (_ui.Toggle("thb.curve", new RectangleF(g.X + 2 * (SliderW + Gap), Pad, CurveW - 10, ch), "Curved", ref curved))
+            { C.Curved = curved; changed = true; }
+            x = g.Right + Gap;
+        }
         bool kbOn = KbOn;
         var kr = new RectangleF(x, Pad, ch, ch);
         bool kb = _ui.Clickable("thb.kb", kr, out bool kh, out bool kheld);

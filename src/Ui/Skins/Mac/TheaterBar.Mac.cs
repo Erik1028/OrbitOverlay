@@ -13,7 +13,7 @@ public sealed partial class TheaterBar
 
     partial void TheaterWidthMac(ref int w95, ref bool done)
     {
-        w95 += TabMacW;
+        w95 += TabMacW + (_theater ? 0 : 8);            // (under a monitor: the divider between Theater and Keyboard - the settings' one is theirs)
         done = true;
     }
 
@@ -60,19 +60,22 @@ public sealed partial class TheaterBar
         Divider(x + 2);
         x += 8;
         bool changed = false;
-        _ui.Label95("Dim:", new RectangleF(x, 10, DimW95, 15));
-        x += DimW95;
-        float dim = C.Dim;
-        if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
-        x += Track95W + 8;
-        _ui.Label95("Size:", new RectangleF(x, 10, SizeW95, 15));
-        x += SizeW95;
-        float size = SizeNow;
-        if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
-        x += Track95W + 8;
-        bool curved = C.Curved;
-        if (_ui.Check95("thb95.curve", x, 11, "Curved", ref curved)) { C.Curved = curved; changed = true; }
-        x += 19 + _ui.LabelWidth95("Curved") + 10;
+        if (_theater)                                   // (the settings: theater mode only - Relayout)
+        {
+            _ui.Label95("Dim:", new RectangleF(x, 10, DimW95, 15));
+            x += DimW95;
+            float dim = C.Dim;
+            if (_ui.Track95("thb95.dim", new RectangleF(x, 4, Track95W, 28), ref dim, 0, 0.9f, true, 10)) { C.Dim = dim; changed = true; }
+            x += Track95W + 8;
+            _ui.Label95("Size:", new RectangleF(x, 10, SizeW95, 15));
+            x += SizeW95;
+            float size = SizeNow;
+            if (_ui.Track95("thb95.size", new RectangleF(x, 4, Track95W, 28), ref size, Theater.MinWidth, Theater.MaxWidth, true, 10)) { C.Width = size; changed = true; }
+            x += Track95W + 8;
+            bool curved = C.Curved;
+            if (_ui.Check95("thb95.curve", x, 11, "Curved", ref curved)) { C.Curved = curved; changed = true; }
+            x += 19 + _ui.LabelWidth95("Curved") + 10;
+        }
         bool kb = _ui.Button95("thb95.kb", new RectangleF(x, by, Kb95W, 22), "Keyboard", true, false, KbOn, W95Icons.Id.Keyboard);
         x += Kb95W + 3;
         if (_theater) exit = _ui.Button95("thb95.x", new RectangleF(x, by, Exit95W, 22), "Exit");

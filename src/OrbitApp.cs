@@ -1572,17 +1572,28 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         // under the monitors" off: none. (It came when the laser stayed at the screen's bottom 0.4 s and went 2 s after; the dwell was
         // for the laser flap of 10-19 - a bar that is always there does not pop up between the screen and the keyboard.)
         // Theater mode: as before (the switcher shows when it starts and when you point at the big screen).
-        if (!_theater.On && C.Theater.Bar && _barAnchor != null) { pointed = _barAnchor; lower = true; _barLowSince = now - BarDwell; }
-        // the bottom of the screen opens the bar only when the laser stays there a moment (BarDwell): passing it on the way down to the
-        // keyboard under the screen popped the bar up between the two, and the beam jumped onto it and back (Erik 10-19, the "laser
-        // flap" log: the screen's bottom, nothing, the bar, nothing, the screen again). Theater mode: as before (the bar is its switcher).
-        if (lower && !_theater.On)
-        {
-            if (_barLowSince < 0) _barLowSince = now;
-            lower = now - _barLowSince >= BarDwell;
-        }
-        else if (!lower) _barLowSince = -1;
+        bool always = !_theater.On && C.Theater.Bar && _barAnchor != null;
+        if (always) pointed = _barAnchor;
+        lower = BarLowerNow(always, lower, _theater.On, now, ref _barLowSince);
         _theaterBar.Update(_vr, now, dt, _theater, _theaterChoices, pointed, lower, onBar);
+    }
+
+    // Is the screen's bottom "pointed at" for the bar now? The bottom of the screen opens the bar only when the laser stays there a moment
+    // (BarDwell): passing it on the way down to the keyboard under the screen popped the bar up between the two, and the beam jumped onto
+    // it and back (Erik 10-19, the "laser flap" log). The bar that is always there (always) waits for nothing - and is never timed as
+    // "now - BarDwell": Erik 10-25 "valamiért nem látszik" - now - (now - 0.4) is 0.39999999999417923 while the PC has been up 18-73 h
+    // (and 1-4.6 h: Clock.Now's power of two decides, its rounding is the same for every second of it), so the bar never came; up
+    // 4.6-18 h it did. Theater mode: as before (the bar is its switcher).
+    internal static bool BarLowerNow(bool always, bool lower, bool theater, double now, ref double lowSince)
+    {
+        if (always) { lowSince = -1; return true; }
+        if (lower && !theater)
+        {
+            if (lowSince < 0) lowSince = now;
+            return now - lowSince >= BarDwell;
+        }
+        if (!lower) lowSince = -1;
+        return lower;
     }
 
     double _traceCheckAt;
