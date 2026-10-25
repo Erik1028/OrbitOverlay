@@ -959,10 +959,15 @@ public sealed partial class SettingsView
             {
                 LaserThickness = a.LaserThickness, LaserAlways = a.LaserAlways, Clock24h = a.Clock24h,
                 NightMode = a.NightMode, NightBrightness = a.NightBrightness, Style = a.Style, Font = a.Font, Motion = a.Motion,
+                MonitorFrame = a.MonitorFrame, MonitorShadow = a.MonitorShadow,
                 LookVersion = 1,     // the reset IS the Bento look: never the 1.10 migration again (1.13.2 put pink over a green accent)
             };
             changed = true;
         }
+        // (10-25) the screens' frame and shadow in VR (Panels/ScreenFrame.cs): beside Default look
+        bool fr = a.MonitorFrame, sh = a.MonitorShadow;
+        if (ui.Toggle("look.frame", new RectangleF(lx + 176, 424, 194, 26), "Monitor frame", ref fr)) { a.MonitorFrame = fr; changed = true; }
+        if (ui.Toggle("look.shadow", new RectangleF(lx + 176, 454, 194, 26), "Monitor shadow", ref sh)) { a.MonitorShadow = sh; changed = true; }
         // the style: Modern or a retro one, its name in a field; the list opens over the page (DrawStyleList)
         ui.Section(new RectangleF(lx, 488, 360, 20), "Style");
         {

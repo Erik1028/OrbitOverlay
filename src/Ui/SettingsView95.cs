@@ -603,6 +603,10 @@ public sealed partial class SettingsView
         string era = Theme.Retro == RetroStyle.Win95 ? "their real 1995 pixel size" : "the real pixel size of its day";
         Hint(ui, 28, 108, 326, Lang.F("{0} draws these settings, the watch, the keyboard and the notifications at {1}, enlarged without smoothing.",
                                Lang.T(Theme.RetroSkin.Name), Lang.T(era)), 60);
+        // (10-25) the screens' frame and shadow in VR, in this style's look (Panels/ScreenFrame.cs)
+        bool fr = a.MonitorFrame, sh = a.MonitorShadow;
+        if (ui.Check95("lk95.frame", 28, 176, "&Monitor frame", ref fr)) { a.MonitorFrame = fr; changed = true; }
+        if (ui.Check95("lk95.shadow", 190, 176, "Monitor s&hadow", ref sh)) { a.MonitorShadow = sh; changed = true; }
 
         ui.Group95(new RectangleF(16, 214, 350, 106), "Modern colours");
         Hint(ui, 28, 234, 326, "The accent colour, the panel colour, the themes and the opacity belong to the Modern style; switch to it " +

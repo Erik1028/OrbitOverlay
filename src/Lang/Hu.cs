@@ -273,6 +273,11 @@ static class Hu
         ("Black", "Fekete"),
         ("Panel opacity", "Panel átlátszatlansága"),
         ("Default look", "Alapmegjelenés"),
+        // the screens' frame and shadow in VR (Panels/ScreenFrame.cs, 10-25)
+        ("Monitor frame", "Monitorkeret"),
+        ("Monitor shadow", "Monitorárnyék"),
+        ("&Monitor frame", "&Monitorkeret"),
+        ("Monitor s&hadow", "Monitorárnyé&k"),
         ("Style", "Stílus"),
         ("{0} has its own colours; the ones above are for Modern.", "A {0} saját színeket használ; a fentiek a Modern stílushoz valók."),
         ("{0} has its own colours and fonts; the ones above (and Font) are for Modern.", "A {0} saját színeket és betűket használ; a fentiek (és a Betűtípus) a Modern stílushoz valók."),

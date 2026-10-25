@@ -130,6 +130,7 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _painter = new Painter(_gpu);
         Lang.Set(C.General.Language);          // General > Language (null: English, nothing looked up)
         CyberScreenFx.Painter = _painter;   // the Cyber screens' HUD frames draw with it
+        ScreenFrame.Painter = _painter;     // the screens' frames and shadows (Panels/ScreenFrame.cs)
         Theme.Apply(C.Appearance);
         CyberFx.Live = true;                // the Cyber style's effects may start by themselves here (not in the --snapshot tools)
         BootWarm.GpuReady(_gpu);            // the warm-up's pool + session on the device, its fonts (the style's) on the shared factory

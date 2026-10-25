@@ -23,6 +23,7 @@ public sealed class WindowPanel : ITheaterScreen, IDisposable
     double _nextFrame, _lastNow;
     float _wheelAcc, _vis, _opacity = 1;
     CyberScreenFx _cyFx;
+    ScreenFrame _frame;                           // its frame and shadow (Look > Monitor frame / shadow)
     bool _hasTexture;
     readonly bool[] _hovering = new bool[2];
     public bool DimUnlooked;                 // (eye tracking: OrbitApp sets it; DesktopPanel.LookDim)
@@ -67,6 +68,7 @@ public sealed class WindowPanel : ITheaterScreen, IDisposable
         StopCapture();
         _vis = 0;
         _cyFx?.Dispose(); _cyFx = null;
+        _frame?.Dispose(); _frame = null;
         Ov?.Dispose(); Ov = null;
         _vr = null;
     }
@@ -154,6 +156,7 @@ public sealed class WindowPanel : ITheaterScreen, IDisposable
             Ov.Show();
         }
         if (Theme.Cyber || _cyFx != null) (_cyFx ??= new CyberScreenFx(_g, Ov.Key)).Update(Ov, _vis, want, th != null, TextureSize, now);   // Cyber's unfold and HUD frame
+        (_frame ??= new ScreenFrame(Ov.Key)).Update(Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance);   // its frame and shadow (ScreenFrame.cs)
         if (_pending is { } pb && now >= _pendingAt) { _pending = null; Press(pb, true); }
         _cap?.SetCursorCapture(!(want && _mouse.Panel == this && _mouse.Hand != null && Cfg.Mouse));
         // aside in theater mode it is still captured, slowly: switching to it shows what is on it now

@@ -441,6 +441,10 @@ public sealed partial class SettingsView
             a.LaserColor = d.LaserColor;
             changed = true;
         }
+        // (10-25) the screens' frame and shadow in VR, in Cyber's look (Panels/ScreenFrame.cs)
+        bool fr = a.MonitorFrame, sh = a.MonitorShadow;
+        if (ui.Toggle("look.frame", new RectangleF(lx - 10, prev.Bottom + 124, 376, 44), "Monitor frame", ref fr)) { a.MonitorFrame = fr; changed = true; }
+        if (ui.Toggle("look.shadow", new RectangleF(lx - 10, prev.Bottom + 172, 376, 44), "Monitor shadow", ref sh)) { a.MonitorShadow = sh; changed = true; }
 
         // right: the laser, night mode, the panel opacity, Motion
         ui.Section(new RectangleF(rx, 84, 360, 20), "Laser");

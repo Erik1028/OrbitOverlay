@@ -31,6 +31,24 @@ static partial class Tools
             Frame();
             surf.SavePng(gpu, Path.Combine(dir, $"tabs{t}.png"));
         }
+        // ORBIT_SNAP_TABSTYLES=1: every tab in every other style too (tabs<n>_<style>.png) - where something new fits in each of them
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_TABSTYLES") == "1")
+        {
+            foreach (var style in new[] { CyberHud.Id, "classic", "xp", "aero", "mac", "terminal" })
+            {
+                cfg.Data.Appearance = new AppearanceConfig { Style = style, Clock24h = true };
+                Theme.Apply(cfg.Data.Appearance);
+                for (int t = 0; t < SettingsView.TabCount; t++)
+                {
+                    view.Tab = t;
+                    ui.ResetAnimations();
+                    Frame();
+                    surf.SavePng(gpu, Path.Combine(dir, $"tabs{t}_{style}.png"));
+                }
+            }
+            cfg.Data.Appearance = new AppearanceConfig { Clock24h = true };
+            Theme.Apply(cfg.Data.Appearance);
+        }
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_TABTIME") != "1") return 0;
         foreach (var style in new[] { "modern", CyberHud.Id, "classic" })
         {

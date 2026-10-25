@@ -22,6 +22,7 @@ static class OverlayDump
         {
             var keys = new List<string> { "erik.orbit.desktop.0", "erik.orbit.desktop.1", "erik.orbit.desktop.2", "erik.orbit.desktop.3",
                 "erik.orbit.theater.dim", "erik.orbit.theater.bar", "erik.orbit.theater.glow", "erik.orbit.kb" };
+            for (int i = 0; i < 3; i++) { keys.Add($"erik.orbit.desktop.{i}.frame"); keys.Add($"erik.orbit.desktop.{i}.shadow"); }      // (ScreenFrame.cs)
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(Log.Dir, "config.json")));

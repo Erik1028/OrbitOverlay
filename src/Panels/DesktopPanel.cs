@@ -62,6 +62,7 @@ public sealed class DesktopPanel : ITheaterScreen, IDisposable
         _hasTexture = false;
         _vis = 0;
         _cyFx?.Dispose(); _cyFx = null;
+        _frame?.Dispose(); _frame = null;
         Ov?.Dispose(); Ov = null;
         _vr = null;
     }
@@ -108,6 +109,8 @@ public sealed class DesktopPanel : ITheaterScreen, IDisposable
         long f0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Theme.Cyber || _cyFx != null) (_cyFx ??= new CyberScreenFx(_g, Ov.Key)).Update(Ov, _vis, want, th != null, TextureSize, now);   // Cyber's unfold and HUD frame
         Spikes.Piece("monitor: Cyber fx", f0);
+        // its frame and shadow (Look > Monitor frame / shadow; Panels/ScreenFrame.cs) - in its own place only, fading with it
+        (_frame ??= new ScreenFrame(Ov.Key)).Update(Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance);
         f0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _cap?.SetCursorCapture(!(want && _mouse.Panel == this && _mouse.Hand != null && Cfg.Mouse));
         Spikes.Piece("monitor: cursor capture switch", f0);
@@ -213,6 +216,7 @@ public sealed class DesktopPanel : ITheaterScreen, IDisposable
     bool _hasTexture;
     float _vis, _opacity = 1;
     CyberScreenFx _cyFx;
+    ScreenFrame _frame;                           // its frame and shadow (Look > Monitor frame / shadow)
     double _lastNow;
 
     // Cyber's HUD frame unused a minute: its texture let go (CyberScreenFx.ReleaseIdle; OrbitApp.GpuSweep)

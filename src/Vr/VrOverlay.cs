@@ -225,6 +225,15 @@ public sealed class VrOverlay : IDisposable
         else o.SetRelative(_lastDevice, _lastM);
     }
 
+    // ... 'back' metres behind it (along its own -Z: away from whoever looks at it) - a frame or shadow round a panel (ScreenFrame.cs)
+    public void CopyTransformTo(VrOverlay o, float back)
+    {
+        if (!_hasTransform) return;
+        var m = Matrix4x4.CreateTranslation(0, 0, -back) * _lastM;
+        if (_lastDevice == uint.MaxValue) o.SetAbsolute(m);
+        else o.SetRelative(_lastDevice, m);
+    }
+
     public void Show()
     {
         if (_visible) { Calls.Spared[Calls.Show]++; return; }
