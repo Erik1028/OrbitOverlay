@@ -94,10 +94,20 @@ public sealed class MixtapeFake : MixtapeSource
         return 0xFF000000 | ((uint)((r + m) * 255) << 16) | ((uint)((g + m) * 255) << 8) | (uint)((b + m) * 255);
     }
 
+    // the checks: Mixtape saying no to the stars (its words for a song from the PC); the rating it really has
+    public string RefuseRate;
+    int _rating = 4;
+
     protected override void Send(string cmd, params (string name, object value)[] args)
     {
         string a = string.Join(" ", args.Select(x => x.value is string[] ids ? $"{x.name}={ids.Length}" : $"{x.name}={x.value}"));
         lock (Sent) Sent.Add(a.Length > 0 ? cmd + " " + a : cmd);
+        if (cmd == "rate")
+        {
+            // (as the real link: refused - the next reading shows the stars it really has, and the view says why)
+            if (RefuseRate != null) { var s = State.Copy(); s.Rating = _rating; State = s; Refused("rate", RefuseRate); }
+            else _rating = State.Rating;
+        }
         Changed();
     }
 
@@ -184,6 +194,16 @@ static partial class Tools
                     Want($"mixtape{tag}: a song tapped sent '{played}' (want {wantPlay}), the queue's cross '{removed}' (want queueRemove index=0), " +
                          $"a lyrics line '{seek}' (want seek ms=64000)",
                         played == wantPlay && removed == "queueRemove index=0" && seek == "seek ms=64000");
+                    RateNextMoveChecks(wrist, data, gpu, dir, tag, fake);
+                }
+                else
+                {
+                    // the retro window's stars: the third gives three (the Terminal draws no stars)
+                    var rs = wrist.ControlPoint(data, Ui.Id("wmt95r", 2));
+                    if (rs is { } rsp) MtTap(wrist, data, rsp);
+                    string r95 = rs == null ? "no stars" : fake.Last();
+                    Want($"mixtape{tag}: the retro window's third star sent '{r95}' (want rate stars=3{(Theme.Retro == RetroStyle.Terminal ? ", or no stars in the Terminal" : "")})",
+                        rs != null ? r95 == "rate stars=3" : Theme.Retro == RetroStyle.Terminal);
                 }
                 wrist.CloseForTest();
                 wrist.MixtapeTabForTest(0);
@@ -272,6 +292,84 @@ static partial class Tools
              $"Now playing gone, the folder's one row high), the 4 x 3 page '{p2}' (want 'media2x2@0,0'), the 6 x 4 page '{p3}' (want 'media3x1@0,0 time3x2@3,0'), " +
              $"copies of the config {baks} (want 1)",
             m1 && !m2 && p1 == "media2x1@0,2 [media3x1@0,0]" && p2 == "media2x2@0,0" && p3 == "media3x1@0,0 time3x2@3,0" && baks == 1);
+    }
+
+    // Erik 10-25: the stars (a tap, the same again, Mixtape's no for a PC song), a song next / at the end from the row's buttons, an
+    // album next, Up next's first song dragged two rows down by its handle
+    static void RateNextMoveChecks(WristPanel wrist, PanelData data, Gpu gpu, string dir, string tag, MixtapeFake fake)
+    {
+        wrist.MixtapeTabForTest(0);
+        for (int f = 0; f < 4; f++) wrist.Draw(data);
+        string Star(int k)
+        {
+            var sp = wrist.ControlPoint(data, Ui.Id("wmtst", k));
+            if (sp is not { } s) return "no star";
+            MtTap(wrist, data, s);
+            return fake.Last();
+        }
+        string r3 = Star(2);
+        int three = fake.State.Rating;
+        string r0 = Star(2);
+        int none = fake.State.Rating;
+        fake.RefuseRate = "this song can't be rated (a PC file, or a read-only iPod)";
+        string r5 = Star(4);
+        int kept = fake.State.Rating;
+        bool said = fake.RefusedCmd == "rate" && fake.RefusedWhy == fake.RefuseRate;
+        for (int f = 0; f < 3; f++) wrist.Draw(data);
+        wrist.Surf.SavePng(gpu, Path.Combine(dir, $"mixtape_refused{tag}.png"));
+        fake.RefuseRate = null;
+        Want($"mixtape{tag}: the third star sent '{r3}' -> {three} stars (want rate stars=3, 3), again '{r0}' -> {none} (want rate stars=0, 0); " +
+             $"refused (a PC song) '{r5}' -> {kept} stars, the reason kept {said} (want rate stars=5, 0, True)",
+            r3 == "rate stars=3" && three == 3 && r0 == "rate stars=0" && none == 0 && r5 == "rate stars=5" && kept == 0 && said);
+
+        // a song's row: its two buttons only under the pointer - next, at the end
+        wrist.MixtapeTabForTest(2);
+        for (int f = 0; f < 4; f++) wrist.Draw(data);
+        bool hidden = wrist.ControlPoint(data, Ui.Id(Ui.Id("wmtn", 2), 1)) == null;
+        var row = wrist.ControlPoint(data, Ui.Id(Ui.Id("wmts", 2), 1));
+        string next = "no row", add = "no row";
+        if (row is { } rp)
+        {
+            wrist.PointerMove(Hand.Left, rp); wrist.Draw(data);
+            wrist.Surf.SavePng(gpu, Path.Combine(dir, $"mixtape_songhover{tag}.png"));
+            var nb = wrist.ControlPoint(data, Ui.Id(Ui.Id("wmtn", 2), 1));
+            next = nb is { } np ? Tap(np) : "no button";
+            wrist.PointerMove(Hand.Left, rp); wrist.Draw(data);
+            var ab = wrist.ControlPoint(data, Ui.Id(Ui.Id("wmtd", 2), 1));
+            add = ab is { } ap ? Tap(ap) : "no button";
+        }
+        string Tap(Vector2 p) { MtTap(wrist, data, p); return fake.Last(); }
+
+        // an album: Next lines it all up next
+        wrist.MixtapeTabForTest(3, openFirst: true);
+        for (int f = 0; f < 4; f++) wrist.Draw(data);
+        var an = wrist.ControlPoint(data, Ui.Id("wmtan", 5));
+        string albumNext = an is { } anp ? Tap(anp) : "no button";
+        string wantAlbum = $"queueNext ids={fake.Library.Albums[0].Songs.Length}";
+        Want($"mixtape{tag}: a song's buttons hidden until pointed at {hidden} (want True); its next '{next}', its add '{add}' (want queueNext ids=1, queueAdd ids=1); " +
+             $"an album's Next '{albumNext}' (want {wantAlbum})",
+            hidden && next == "queueNext ids=1" && add == "queueAdd ids=1" && albumNext == wantAlbum);
+
+        // Up next: the first song's handle held and dragged two rows down - the move to Mixtape, the list in its new order at once
+        wrist.MixtapeTabForTest(1);
+        for (int f = 0; f < 4; f++) wrist.Draw(data);
+        var before = fake.State.Queue.Select(s => s.Id).ToArray();
+        var hp = wrist.ControlPoint(data, Ui.Id("wmtqh", 0));
+        string moved = "no handle";
+        if (hp is { } h0 && before.Length >= 3)
+        {
+            wrist.PointerMove(Hand.Left, h0); wrist.Draw(data);
+            wrist.PointerButton(Hand.Left, PtrButton.Primary, true, h0); wrist.Draw(data);
+            for (int k = 1; k <= 8; k++) { wrist.PointerMove(Hand.Left, h0 + new Vector2(0, 104f * k / 8)); wrist.Draw(data); }
+            wrist.Surf.SavePng(gpu, Path.Combine(dir, $"mixtape_drag{tag}.png"));
+            wrist.PointerButton(Hand.Left, PtrButton.Primary, false, h0 + new Vector2(0, 104)); wrist.Draw(data);
+            wrist.PointerLeave(Hand.Left); wrist.Draw(data);
+            moved = fake.Last();
+        }
+        string order = string.Join(",", fake.State.Queue.Take(3).Select(s => s.Id));
+        string wantOrder = before.Length >= 3 ? $"{before[1]},{before[2]},{before[0]}" : "";
+        Want($"mixtape{tag}: Up next's first song dragged two rows down sent '{moved}' (want queueMove from=0 to=2), the list now '{order}' (want '{wantOrder}')",
+            moved == "queueMove from=0 to=2" && order == wantOrder);
     }
 
     static void MtTap(WristPanel wrist, PanelData data, Vector2 p)

@@ -163,7 +163,33 @@ public abstract class MixtapeSource
     public void QueueRemove(int i) { Optimistic(s => s.Queue = s.Queue.Where((_, k) => k != i).ToArray()); Send("queueRemove", ("index", i)); }
     public void QueueClear() { Optimistic(s => s.Queue = Array.Empty<MixtapeSong>()); Send("queueClear"); }
     public void QueueJump(int i) => Send("queueJump", ("index", i));
+    // an Up next entry dragged to another place: 'to' is its index after the move (the API's own meaning)
+    public void QueueMove(int from, int to)
+    {
+        Optimistic(s =>
+        {
+            if (from < 0 || from >= s.Queue.Length || to < 0 || to >= s.Queue.Length || from == to) return;
+            var l = s.Queue.ToList();
+            var x = l[from];
+            l.RemoveAt(from);
+            l.Insert(to, x);
+            s.Queue = l.ToArray();
+        });
+        Send("queueMove", ("from", from), ("to", to));
+    }
     public void Rate(int stars) { Optimistic(s => s.Rating = stars); Send("rate", ("stars", stars)); }
+
+    // the last command Mixtape said no to - which, its own words why, when (Clock.Now): the opened view says it for a moment (a song
+    // from the PC cannot be rated: Mixtape writes stars only to an iPod). The next state reading shows what is really so.
+    public string RefusedCmd { get; private set; }
+    public string RefusedWhy { get; private set; }
+    public double RefusedAt { get; private set; } = -100;
+
+    protected void Refused(string cmd, string why)
+    {
+        (RefusedCmd, RefusedWhy, RefusedAt) = (cmd, why, global::Orbit.Clock.Now);
+        Changed();
+    }
 
     void Optimistic(Action<MixtapeState> change)
     {
@@ -257,7 +283,7 @@ public sealed class MixtapeLink : MixtapeSource, IDisposable
                 while (_commands.TryDequeue(out var c))
                 {
                     try { Request(c).Dispose(); }
-                    catch (MixtapeRefused e) { Log.Info("mixtape: refused - " + e.Message); }
+                    catch (MixtapeRefused e) { Log.Info("mixtape: refused - " + e.Message); Refused(CmdOf(c), e.Message); }
                     sent = true;
                 }
                 if (sent || now >= _nextPoll)
@@ -334,6 +360,17 @@ public sealed class MixtapeLink : MixtapeSource, IDisposable
     }
 
     sealed class MixtapeRefused : Exception { public MixtapeRefused(string m) : base(m) { } }
+
+    // a queued command's name (Send wrote it as {"cmd": ...})
+    static string CmdOf(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return Str(d.RootElement, "cmd") ?? "";
+        }
+        catch (JsonException) { return ""; }
+    }
 
     void ReadState()
     {

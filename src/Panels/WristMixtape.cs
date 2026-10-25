@@ -36,6 +36,12 @@ public sealed partial class WristPanel
     readonly float[] _mtScroll = new float[8];                  // each list's scroll (px): the tabs, the album and the playlist opened
     double _mtLyricsHandUntil;                                  // the stick scrolled the lyrics: the song does not move them until then
     float _mtLyricsY = float.NaN;
+    // Erik 10-25 ("értékelés + play next"): the stars, a song lined up next / at the end, Up next rearranged by a row's handle
+    const string MtStarOn = "", MtStarOff = "", MtNextIcon = "", MtAddIcon = "", MtGrip = "";
+    int _mtDrag = -1, _mtDragTo;                                // the Up next entry dragged by its handle (-1: none), where it would go
+    float _mtDragY0;                                            // the pointer's height when the handle was pressed
+    string _mtNote;                                             // what a button just did ("Plays next"), said for a moment at the bottom
+    double _mtNoteAt = -100;
 
     bool MixtapeOn => C.Face == "custom" && (HasWidget("media") || DetailIs("mixtape"));
 
@@ -47,6 +53,7 @@ public sealed partial class WristPanel
         _mtList = openFirst && _mtTab == MtTab.Playlists ? Mixtape?.Library?.Playlists.FirstOrDefault() : null;
         _mtLyricsHandUntil = 0;
         _mtLyricsY = float.NaN;
+        (_mtNoteAt, _mtDrag) = (-100, -1);                      // (a word from the last check does not linger into the next picture)
         _dirty = true;
     }
 
@@ -195,7 +202,34 @@ public sealed partial class WristPanel
             case MtTab.Playlists: MtPlaylists(c, m); break;
             case MtTab.Lyrics: MtLyrics(c, m); break;
         }
+        MtToast(E, m);
     }
+
+    // a moment's word at the bottom: what a button just did (2 s), or why Mixtape said no (5 s; its own words - a PC song's stars)
+    void MtToast(RectangleF E, MixtapeSource m)
+    {
+        double now = Clock.Now;
+        bool refused = now - m.RefusedAt < 5 && m.RefusedAt > _mtNoteAt;
+        string text = refused ? "Mixtape: " + Lang.T(m.RefusedWhy ?? "") : now - _mtNoteAt < 2 ? Lang.T(_mtNote) : null;
+        if (text == null) return;
+        AnimWake.At(now + 0.25);                                // (gone by itself: the watch draws again once it is over)
+        if (Theme.Cyber)
+        {
+            text = Upper(text);
+            float cw = MathF.Min(_p.MeasureWidth(text, CyNote, FontWeight.SemiBold, CyberHud.Mono), E.Width - 120);
+            var cr = new RectangleF(E.X + (E.Width - cw - 40) / 2, E.Bottom - 58, cw + 40, 40);
+            _p.Fill(cr, CyberHud.Card3);
+            _p.Fill(new RectangleF(cr.X, cr.Y, 3, cr.Height), refused ? CyR : CyY);
+            CyMono(Ellipsize(text, cw, CyNote, FontWeight.SemiBold, CyberHud.Mono), cr.X + 20, cr.Y + 25, cw + 2, refused ? CyR : CyY);
+            return;
+        }
+        float fs = SmallText, tw = MathF.Min(_p.MeasureWidth(text, fs, FontWeight.SemiBold), E.Width - 120);
+        var r = new RectangleF(E.X + (E.Width - tw - 40) / 2, E.Bottom - 58, tw + 40, 40);
+        _p.Fill(r, Theme.WithAlpha(Bento.TileHover, 0.97f), 20);
+        TextAt(Ellipsize(text, tw, fs, FontWeight.SemiBold), r.X + 20, r.Y + 26, tw + 2, Bento.Text, fs, FontWeight.SemiBold);
+    }
+
+    void MtSay(string note) { (_mtNote, _mtNoteAt) = (note, Clock.Now); _dirty = true; }
 
     void MtMessage(RectangleF c, string title, string note)
     {
@@ -219,9 +253,12 @@ public sealed partial class WristPanel
     {
         var st = m.State;
         var t = st.Track;
-        float s = MathF.Min(c.Height, MathF.Min(250, c.Width * 0.42f));
-        var cover = new RectangleF(c.X, c.Y + (c.Height - s) / 2, s, s);
+        // the cover, the song's stars under it
+        const float starsH = 44;
+        float s = MathF.Min(c.Height - starsH, MathF.Min(250, c.Width * 0.42f));
+        var cover = new RectangleF(c.X, c.Y + (c.Height - s - starsH) / 2, s, s);
         MtCoverBox(cover, t?.Cover, 256, 20);
+        if (t != null) MtStars(new RectangleF(cover.X, cover.Bottom + 16, s, 24), m, st.Rating);
         if (Theme.Cyber) CyberHud.Brackets(_p, RectangleF.Inflate(cover, 5, 5), CyY, 14, 0, 2);
         float x = cover.Right + 28, w = c.Right - x, y = c.Y + 6;
         if (t == null) { MtMessage(new RectangleF(x, c.Y, w, c.Height * 0.6f), NotPlaying, null); }
@@ -269,6 +306,26 @@ public sealed partial class WristPanel
         Slider("wmtvol", new RectangleF(x + 40, vy - 4, w - 40, 10), st.Volume, Bento.Accent, true, v => m.SetVolume(v));
     }
 
+    // the playing song's stars (Erik 10-25): a tap gives that many, the same number again takes them off; under the pointer the ones it
+    // would give, lighter. Mixtape writes them to the iPod - a song from the PC it refuses, and MtToast says why.
+    void MtStars(RectangleF r, MixtapeSource m, int rating)
+    {
+        const float sw = 32;
+        r = new RectangleF(r.X + (r.Width - 5 * sw) / 2, r.Y, 5 * sw, r.Height);          // (centred in r)
+        int hover = -1;
+        for (int k = 0; k < 5; k++)
+        {
+            var b = new RectangleF(r.X + k * sw, r.Y - 6, sw, r.Height + 12);
+            if (_ui.Clickable(Ui.Id("wmtst", k), b, out bool over, out _) && !_ui.Inert) { m.Rate(rating == k + 1 ? 0 : k + 1); _dirty = true; }
+            if (over) hover = k;
+        }
+        int lit = hover >= 0 ? hover + 1 : rating;
+        uint on = Theme.Cyber ? CyY : Bento.Accent, off = Theme.Cyber ? CyberHud.Faint : Bento.Faint;
+        if (hover >= 0) on = Theme.Mix(on, Bento.Text, 0.35f);
+        for (int k = 0; k < 5; k++)
+            _p.Icon(k < lit ? MtStarOn : MtStarOff, new RectangleF(r.X + k * sw, r.Y, sw, r.Height), k < lit ? on : off, 20);
+    }
+
     // ---- the lists: rows that scroll (the stick, the bar on the right), only the visible ones drawn ----
 
     // a list's frame: its scroll clamped and moved by the stick, the bar dragged; returns the first row's y and the row width
@@ -308,7 +365,7 @@ public sealed partial class WristPanel
     }
 
     // a song's row: the cover (when asked), the title, artist · album, the length; the one playing marked
-    void MtSongRow(RectangleF row, MixtapeSong s, bool cover, bool playing, int number = 0)
+    void MtSongRow(RectangleF row, MixtapeSong s, bool cover, bool playing, int number = 0, bool time = true)
     {
         float x = row.X + 10, right = row.Right - 10;
         if (cover)
@@ -321,9 +378,9 @@ public sealed partial class WristPanel
             TextAt(number.ToString(), x, row.Y + row.Height / 2 + 6, 30, Bento.Faint, 16, FontWeight.SemiBold);
             x += 34;
         }
-        string dur = s.Duration;
-        float dw = _p.MeasureWidth(dur, 15, FontWeight.SemiBold);
-        TextAt(dur, right - dw, row.Y + row.Height / 2 + 6, dw + 2, Theme.Cyber ? CyG : Sub, 15, FontWeight.SemiBold);
+        string dur = time ? s.Duration : "";
+        float dw = time ? _p.MeasureWidth(dur, 15, FontWeight.SemiBold) : -14;
+        if (time) TextAt(dur, right - dw, row.Y + row.Height / 2 + 6, dw + 2, Theme.Cyber ? CyG : Sub, 15, FontWeight.SemiBold);
         float tw = right - dw - 14 - x;
         uint tcol = playing ? (Theme.Cyber ? CyY : Bento.Accent) : Bento.Text;
         if (playing) { _p.Icon("", new RectangleF(x, row.Y, 18, row.Height), tcol, 14); x += 22; tw -= 22; }
@@ -340,29 +397,76 @@ public sealed partial class WristPanel
     }
 
     // ---- Up next ----
+    // A row's handle on its left (Erik 10-25): held and dragged up or down, the song moves - the rows between make way as it passes -
+    // and let go, Mixtape gets the move. A tap on the row still plays it, its cross still takes it out.
 
     void MtQueue(RectangleF c, MixtapeSource m)
     {
         var q = m.State.Queue;
         MtHeading(c, q.Length == 0 ? "Up next is empty" : Lang.F("Up next · {0}", q.Length));
         if (q.Length > 0 && Press("wmtqc", new RectangleF(c.Right - 110, c.Y, 110, 34), null, "Clear", false, true)) m.QueueClear();
+        // a drag let go: the move goes to Mixtape (the list shows it at once)
+        if (_mtDrag >= 0 && !_ui.HeldNow(Ui.Id("wmtqh", _mtDrag)))
+        {
+            if (_mtDrag < q.Length && _mtDragTo != _mtDrag) m.QueueMove(_mtDrag, Math.Clamp(_mtDragTo, 0, q.Length - 1));
+            _mtDrag = -1;
+            _dirty = true;
+            q = m.State.Queue;
+        }
         if (q.Length == 0) return;
         var L = new RectangleF(c.X, c.Y + 42, c.Width, c.Height - 42);
         const float rh = 52;
         var (top, rw) = MtListFrame(0, L, q.Length, rh);
+        if (_mtDrag >= q.Length) _mtDrag = -1;
+        if (_mtDrag >= 0)
+        {
+            _mtDragTo = Math.Clamp(_mtDrag + (int)MathF.Round((_ui.Mouse.Y - _mtDragY0) / rh), 0, q.Length - 1);
+            _dirty = true;
+        }
         _p.PushClip(L);
         for (int i = 0; i < q.Length; i++)
         {
-            var row = new RectangleF(L.X, top + i * rh, rw, rh - 4);
+            if (i == _mtDrag) continue;                      // (drawn last, under the pointer)
+            // while one is dragged, the rows between its place and where it would go sit one row over
+            int at = i;
+            if (_mtDrag >= 0)
+            {
+                if (_mtDrag < _mtDragTo && i > _mtDrag && i <= _mtDragTo) at = i - 1;
+                else if (_mtDragTo < _mtDrag && i >= _mtDragTo && i < _mtDrag) at = i + 1;
+            }
+            var row = new RectangleF(L.X, top + at * rh, rw, rh - 4);
             if (row.Bottom < L.Y || row.Y > L.Bottom) continue;
-            // the cross on the right takes it out (before the row, so it wins)
-            var x = new RectangleF(row.Right - 44, row.Y + (row.Height - 36) / 2, 36, 36);
-            bool remove = RectangleF.Intersect(x, L).Height > 30 && Press(Ui.Id("wmtqx", i), x, "", null, false, true, 14, true);
-            if (MtRow(Ui.Id("wmtq", i), new RectangleF(row.X, row.Y, row.Width - 50, row.Height), L)) m.QueueJump(i);
-            MtSongRow(new RectangleF(row.X, row.Y, row.Width - 50, row.Height), q[i], true, false);
-            if (remove) m.QueueRemove(i);
+            MtQueueRow(i, row, L, q[i], m, false);
         }
+        if (_mtDrag >= 0) MtQueueRow(_mtDrag, new RectangleF(L.X, top + _mtDrag * rh + (_ui.Mouse.Y - _mtDragY0), rw, rh - 4), L, q[_mtDrag], m, true);
         _p.PopClip();
+    }
+
+    // an Up next row: the handle, the song (a tap plays it from there), the cross (out); the one dragged lifted
+    void MtQueueRow(int i, RectangleF row, RectangleF L, MixtapeSong s, MixtapeSource m, bool dragged)
+    {
+        bool calm = !dragged && _mtDrag < 0;                // (while one is dragged, the others are only a picture)
+        if (dragged)
+        {
+            if (Theme.Cyber) { _p.Fill(row, CyberHud.Card3); _p.Fill(new RectangleF(row.X, row.Y, 3, row.Height), CyY); }
+            else _p.Fill(row, Bento.TileHover, 12);
+        }
+        var h = new RectangleF(row.X, row.Y, 34, row.Height);
+        bool grip = false;
+        if (dragged || RectangleF.Intersect(h, L).Height > 20)
+        {
+            _ui.Clickable(Ui.Id("wmtqh", i), h, out grip, out bool held);
+            if (held && _mtDrag < 0 && !_ui.Inert) { (_mtDrag, _mtDragTo, _mtDragY0) = (i, i, _ui.Mouse.Y); _dirty = true; }
+            grip |= held;
+        }
+        _p.Icon(MtGrip, h, grip || dragged ? (Theme.Cyber ? CyY : Bento.Text) : (Theme.Cyber ? CyberHud.Faint : Bento.Faint), 16);
+        var body = new RectangleF(row.X + 34, row.Y, row.Width - 34 - 50, row.Height);
+        // the cross on the right takes it out (before the row, so it wins)
+        var x = new RectangleF(row.Right - 44, row.Y + (row.Height - 36) / 2, 36, 36);
+        bool remove = calm && RectangleF.Intersect(x, L).Height > 30 && Press(Ui.Id("wmtqx", i), x, "\uE711", null, false, true, 14, true);
+        if (calm && MtRow(Ui.Id("wmtq", i), body, L)) m.QueueJump(i);
+        MtSongRow(body, s, true, false);
+        if (remove) m.QueueRemove(i);
     }
 
     // ---- Songs ----
@@ -381,7 +485,8 @@ public sealed partial class WristPanel
         MtSongList(2, L, lib.Songs, m, true);
     }
 
-    // a song list (the Songs tab, an album, a playlist): a tap plays it and lines up the rest of the list after it
+    // a song list (the Songs tab, an album, a playlist): a tap plays it and lines up the rest of the list after it. The row under the
+    // pointer shows two buttons in its length's place (Erik 10-25): play it next (the front of Up next), add it to the end of Up next.
     void MtSongList(int slot, RectangleF L, MixtapeSong[] songs, MixtapeSource m, bool covers, bool numbers = false)
     {
         float rh = covers ? 54 : 46;
@@ -392,9 +497,22 @@ public sealed partial class WristPanel
         for (int i = first; i <= last; i++)
         {
             var row = new RectangleF(L.X, top + i * rh, rw, rh - 4);
-            if (MtRow(Ui.Id(Ui.Id("wmts", slot), i), row, L)) m.PlaySongs(songs, i);
             var s = songs[i];
-            MtSongRow(row, s, covers, s.Id == playingId, numbers ? (s.Track > 0 ? s.Track : i + 1) : 0);
+            // the row's two buttons, before the row (so they win); only while the pointer is on it
+            bool over = _ui.OverNow(RectangleF.Intersect(row, L));
+            if (over)
+            {
+                var nb = new RectangleF(row.Right - 84, row.Y + (row.Height - 36) / 2, 36, 36);
+                var ab = new RectangleF(row.Right - 42, nb.Y, 36, 36);
+                if (RectangleF.Intersect(nb, L).Height > 30)
+                {
+                    if (Press(Ui.Id(Ui.Id("wmtn", slot), i), nb, MtNextIcon, null, false, true, 14, true)) { m.QueueNext(new[] { s }); MtSay("Plays next"); }
+                    if (Press(Ui.Id(Ui.Id("wmtd", slot), i), ab, MtAddIcon, null, false, true, 14, true)) { m.QueueAdd(new[] { s }); MtSay("Added to Up next"); }
+                }
+            }
+            var main = over ? new RectangleF(row.X, row.Y, row.Width - 90, row.Height) : row;
+            if (MtRow(Ui.Id(Ui.Id("wmts", slot), i), main, L)) m.PlaySongs(songs, i);
+            MtSongRow(main, s, covers, s.Id == playingId, numbers ? (s.Track > 0 ? s.Track : i + 1) : 0, time: !over);
         }
         _p.PopClip();
     }
@@ -441,7 +559,7 @@ public sealed partial class WristPanel
         TextAt(Ellipsize(Theme.Cyber ? Upper(name) : name, tw, 22, FontWeight.SemiBold), tx, c.Y + 24, tw + 2, Bento.Text, 22, FontWeight.SemiBold);
         TextAt(Ellipsize(note + (note.Length > 0 ? " · " : "") + Lang.F("{0} songs", songs.Length), tw, 16, FontWeight.Normal), tx, c.Y + 48, tw + 2,
             Theme.Cyber ? CyG : Sub, 16, FontWeight.Normal);
-        float by = c.Y + 58, bw = MathF.Min(120, (tw - 20) / 3);
+        float by = c.Y + 58, bw = MathF.Min(120, (tw - 30) / 4);
         bool any = songs.Length > 0;
         if (Press(Ui.Id("wmtap", slot), new RectangleF(tx, by, bw, 34), PlayFill, "Play", true, any, 14)) m.PlaySongs(songs, 0);
         if (Press(Ui.Id("wmtas", slot), new RectangleF(tx + bw + 10, by, bw, 34), "", "Shuffle", false, any, 14))
@@ -449,7 +567,9 @@ public sealed partial class WristPanel
             m.SetShuffle(true);
             m.PlaySongs(songs, Random.Shared.Next(Math.Max(1, songs.Length)));
         }
-        if (Press(Ui.Id("wmtaq", slot), new RectangleF(tx + 2 * (bw + 10), by, bw, 34), "", "Queue", false, any, 14)) m.QueueAdd(songs);
+        // (Erik 10-25) the whole album / list next - before what Up next already holds - or at its end
+        if (Press(Ui.Id("wmtan", slot), new RectangleF(tx + 2 * (bw + 10), by, bw, 34), MtNextIcon, "Next", false, any, 14)) { m.QueueNext(songs); MtSay("Plays next"); }
+        if (Press(Ui.Id("wmtaq", slot), new RectangleF(tx + 3 * (bw + 10), by, bw, 34), "", "Queue", false, any, 14)) { m.QueueAdd(songs); MtSay("Added to Up next"); }
         var L = new RectangleF(c.X, c.Y + cs + 12, c.Width, c.Height - cs - 12);
         MtSongList(slot, L, songs, m, slot != 5, slot == 5);
     }
@@ -529,7 +649,9 @@ public sealed partial class WristPanel
         _p.PopClip();
     }
 
-    // ================= the retro styles opened: the song, its buttons, the queue as a list =================
+    // ================= the retro styles opened: the song, its buttons, the stars, the queue as a list =================
+
+    static readonly string[] Star95 = { "...k...", "..kkk..", "kkkkkkk", ".kkkkk.", "..kkk..", ".kk.kk.", ".k...k." };
 
     void Mixtape95Detail(RectangleF c)
     {
@@ -544,8 +666,25 @@ public sealed partial class WristPanel
         if (_ui.Button95("wmt95t", new RectangleF(c.X + 36, by, 40, 22), st.Playing ? "||" : ">", t != null, true)) m.Toggle();
         if (_ui.Button95("wmt95n", new RectangleF(c.X + 80, by, 30, 22), ">|", t != null)) m.Next();
         if (_ui.Button95("wmt95s", new RectangleF(c.X + 118, by, 60, 22), "Shuffle", true, false, st.Shuffle)) m.SetShuffle(!st.Shuffle);
+        // the song's stars (Erik 10-25): five 7 px stars, a tap gives that many (the same again: none)
+        if (t != null)
+        {
+            // given: black; empty: grey (seen on 95's silver and 7's white alike); under the pointer, the ones a tap would give: dark grey
+            int hover = -1;
+            for (int k = 0; k < 5; k++)
+            {
+                var sr = new RectangleF(c.X + 188 + k * 12, by, 12, 22);
+                if (_ui.Clickable(Ui.Id("wmt95r", k), sr, out bool over, out _) && !_ui.Inert) { m.Rate(st.Rating == k + 1 ? 0 : k + 1); _dirty = true; }
+                if (over) hover = k;
+            }
+            for (int k = 0; k < 5; k++)
+                _p.Pixels(Star95, c.X + 190 + k * 12, by + 7, k < st.Rating ? Blk95 : k <= hover ? 0xFF404040 : Gry95);
+        }
         var q = st.Queue;
-        _ui.Text95(q.Length == 0 ? "Up next is empty" : Lang.F("Up next · {0}", q.Length), new RectangleF(c.X + 2, by + 30, c.Width - 4, 13), Blk95);
+        // Mixtape's no (a PC song's stars) on the list's line for a moment
+        string refused = Clock.Now - m.RefusedAt < 5 ? Fit("Mixtape: " + Lang.T(m.RefusedWhy ?? ""), c.Width - 4) : null;
+        if (refused != null) AnimWake.At(Clock.Now + 0.25);
+        _ui.Text95(refused ?? (q.Length == 0 ? "Up next is empty" : Lang.F("Up next · {0}", q.Length)), new RectangleF(c.X + 2, by + 30, c.Width - 4, 13), Blk95);
         if (q.Length == 0) return;
         var lr = new RectangleF(c.X + 2, by + 46, c.Width - 4, c.Bottom - by - 48);
         int hit = _ui.List95("wmt95q", lr, q.Length, -1, (i, rr, on) =>
