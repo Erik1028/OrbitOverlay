@@ -156,7 +156,7 @@ public sealed class WindowPanel : ITheaterScreen, IDisposable
             Ov.Show();
         }
         if (Theme.Cyber || _cyFx != null) (_cyFx ??= new CyberScreenFx(_g, Ov.Key)).Update(Ov, _vis, want, th != null, TextureSize, now);   // Cyber's unfold and HUD frame
-        (_frame ??= new ScreenFrame(Ov.Key)).Update(Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance);   // its frame and shadow (ScreenFrame.cs)
+        (_frame ??= new ScreenFrame(Ov.Key)).Update(this, Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance, now);   // its frame and shadow (ScreenFrame.cs)
         if (_pending is { } pb && now >= _pendingAt) { _pending = null; Press(pb, true); }
         _cap?.SetCursorCapture(!(want && _mouse.Panel == this && _mouse.Hand != null && Cfg.Mouse));
         // aside in theater mode it is still captured, slowly: switching to it shows what is on it now

@@ -110,7 +110,7 @@ public sealed class DesktopPanel : ITheaterScreen, IDisposable
         if (Theme.Cyber || _cyFx != null) (_cyFx ??= new CyberScreenFx(_g, Ov.Key)).Update(Ov, _vis, want, th != null, TextureSize, now);   // Cyber's unfold and HUD frame
         Spikes.Piece("monitor: Cyber fx", f0);
         // its frame and shadow (Look > Monitor frame / shadow; Panels/ScreenFrame.cs) - in its own place only, fading with it
-        (_frame ??= new ScreenFrame(Ov.Key)).Update(Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance);
+        (_frame ??= new ScreenFrame(Ov.Key)).Update(this, Ov, _vis, _vis > 0 && th == null && !TheaterHidden, TextureSize, _cfg.Data.Appearance, now);
         f0 = System.Diagnostics.Stopwatch.GetTimestamp();
         _cap?.SetCursorCapture(!(want && _mouse.Panel == this && _mouse.Hand != null && Cfg.Mouse));
         Spikes.Piece("monitor: cursor capture switch", f0);
