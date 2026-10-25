@@ -77,14 +77,19 @@ public sealed class MediaInfo : IDisposable
                 s.PlaybackInfoChanged += OnSessionEvent;
             }
         }
-        catch (Exception e) { Log.Warn("media events: " + e.Message); }
+        catch (Exception e) { Log.Warn("media events: " + Why(e)); }
     }
+
+    // an exception for the log: Windows' media calls throw COMExceptions with no words (10-24's log: "media: " and nothing) - its
+    // type and HRESULT then
+    static string Why(Exception e) =>
+        string.IsNullOrWhiteSpace(e.Message) ? $"{e.GetType().Name} 0x{e.HResult:X8}" : $"{e.Message.Trim()} (0x{e.HResult:X8})";
 
     void Run()
     {
         try { _mgr = GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().GetAwaiter().GetResult(); }
-        catch (Exception e) { Log.Warn("media session: " + e.Message); return; }
-        try { _mgr.CurrentSessionChanged += OnSessionEvent; } catch (Exception e) { Log.Warn("media events: " + e.Message); }
+        catch (Exception e) { Log.Warn("media session: " + Why(e)); return; }
+        try { _mgr.CurrentSessionChanged += OnSessionEvent; } catch (Exception e) { Log.Warn("media events: " + Why(e)); }
         string lastKey = null;
         double keyAt = 0;
         bool artOk = false;
@@ -129,7 +134,7 @@ public sealed class MediaInfo : IDisposable
                     ReadTimeline(s);
                 }
             }
-            catch (Exception e) { Log.Warn("media: " + e.Message); }
+            catch (Exception e) { Log.Warn("media: " + Why(e)); }
             if (++_sinceCollect >= 20)
             {
                 _sinceCollect = 0;
@@ -245,7 +250,7 @@ public sealed class MediaInfo : IDisposable
                 _now = true;
                 _wake.Set();
             }
-            catch (Exception e) { Log.Warn("media command: " + e.Message); }
+            catch (Exception e) { Log.Warn("media command: " + Why(e)); }
         });
     }
 
@@ -275,7 +280,7 @@ public sealed class MediaInfo : IDisposable
                 _now = true;
                 _wake.Set();
             }
-            catch (Exception e) { Log.Warn("media seek: " + e.Message); }
+            catch (Exception e) { Log.Warn("media seek: " + Why(e)); }
         });
     }
 

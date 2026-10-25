@@ -13,4 +13,7 @@ docs/vr-test-*.png
 docs/look-tab-pink-midnight.png
 docs/wrist.png
 
+# --theatertest's pictures (its default folder, made where it is run)
+theatertest/
+
 .claude/

@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Orbit;
@@ -48,8 +49,23 @@ public sealed class TapoDirect : IDisposable
     public void Dispose() { Disposed = true; _http.Dispose(); }
     public bool Disposed { get; private set; }
 
-    // a LumosLink call ("GET /api/state?host=..", "POST /api/power {host, on}" ..): the bulb's state as Lumos would give it
+    // a LumosLink call ("GET /api/state?host=..", "POST /api/power {host, on}" ..): the bulb's state as Lumos would give it. One the
+    // bulb did not answer is made once more a second later, on a new session (Erik's log 10-24: one call in ~20 missed every 10-30 min
+    // and the next minute's answered - the watch said "did not answer" for that minute); its commands set values, so twice is harmless
     public (int code, string body) Handle(string method, string path, string json)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            var (code, body, missed) = Once(method, path, json);
+            if (missed == null) return (code, body);
+            if (attempt > 0 || Disposed) return (504, Error("The bulb did not answer"));
+            Log.Info($"lights: the bulb missed a call ({missed}) - once more");
+            Thread.Sleep(1000);
+        }
+    }
+
+    // one try: the answer, or (missed) why the bulb did not answer
+    (int code, string body, string missed) Once(string method, string path, string json)
     {
         try
         {
@@ -75,25 +91,32 @@ public sealed class TapoDirect : IDisposable
                     _ => throw new BulbException("Not a bulb command"),
                 };
             }
-            if (host.Length == 0) return (400, Error("No bulb set"));
+            if (host.Length == 0) return (400, Error("No bulb set"), null);
             if (set != null) Call(host, "set_device_info", set);
-            return (200, AsLumos(Call(host, "get_device_info", null)));
+            return (200, AsLumos(Call(host, "get_device_info", null)), null);
         }
-        catch (AuthException) { _s = null; return (401, Error("Wrong Tapo account")); }
-        catch (BulbException e) { _s = null; return (500, Error(e.Message)); }
+        catch (AuthException) { _s = null; return (401, Error("Wrong Tapo account"), null); }
+        catch (BulbException e) { _s = null; return (500, Error(e.Message), null); }
         // (JsonElement's own: a value of another type or size than the bulb's - they must not show .NET's words on the watch; the last one:
         // an answer over MaxAnswer)
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException or InvalidOperationException or KeyNotFoundException ||
                                   e is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
         {
             _s = null;
-            return (500, Error(Unreadable));
+            return (500, Error(Unreadable), null);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or TimeoutException or SocketException or IOException)
         {
             _s = null;
-            return (504, Error("The bulb did not answer"));
+            return (504, null, Innermost(e));
         }
+    }
+
+    // what went wrong, at the bottom (HttpClient wraps the socket's own words), for the log
+    static string Innermost(Exception e)
+    {
+        while (e.InnerException != null) e = e.InnerException;
+        return e.GetType().Name + ": " + e.Message;
     }
 
     static string Error(string m) => JsonSerializer.Serialize(new Dictionary<string, string> { ["error"] = m });

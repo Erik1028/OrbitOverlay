@@ -48,6 +48,9 @@ public static class VrGalleryData
         public HashSet<string> Self = new(StringComparer.OrdinalIgnoreCase);
     }
 
+    // its API's port when its config.json names none: VR Gallery's own default - 8771 since 10-25 (8770 is Lumos's: Send went there)
+    const int DefaultPort = 8771;
+
     // its config.json (read only); null: none
     public static Settings ReadSettings()
     {
@@ -63,7 +66,7 @@ public static class VrGalleryData
                 var s = new Settings
                 {
                     Api = r.TryGetProperty("api_enabled", out var a) && a.ValueKind == JsonValueKind.True,
-                    Port = r.TryGetProperty("api_port", out var po) && po.ValueKind == JsonValueKind.Number && po.TryGetInt32(out int port) ? port : 8770,
+                    Port = r.TryGetProperty("api_port", out var po) && po.ValueKind == JsonValueKind.Number && po.TryGetInt32(out int port) ? port : DefaultPort,
                     Token = r.TryGetProperty("api_token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null,
                     Webhook = r.TryGetProperty("webhook_url", out var w) && w.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(w.GetString()),
                 };
@@ -72,7 +75,7 @@ public static class VrGalleryData
                 if (r.TryGetProperty("self_names", out var sn) && sn.ValueKind == JsonValueKind.Array)
                     foreach (var n in sn.EnumerateArray())
                         if (n.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(n.GetString())) s.Self.Add(n.GetString().Trim());
-                if (s.Port is < 1 or > 65535) s.Port = 8770;
+                if (s.Port is < 1 or > 65535) s.Port = DefaultPort;
                 return s;
             }
         }

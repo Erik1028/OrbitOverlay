@@ -44,6 +44,7 @@ static class TapoChecks
         public string Host { get; }
         public int Handshakes, Requests, BadRequests;            // handshake2s done, requests answered, requests refused (signature, sequence)
         public int Forget, Error9999, Status401, Garble;          // the next N requests: the session forgotten (403), error 9999, HTTP 401, a garbled answer
+        public int Drop;                                          // ... the connection closed with no answer (the bulb's Wi-Fi hiccup)
         public readonly List<(string method, string args)> Calls = new();     // what the bulb was asked: the method, its params as JSON
         // its state, as an L630 has it
         public bool On = true;
@@ -84,6 +85,7 @@ static class TapoChecks
                         var s = c.GetStream();
                         var (path, headers, body) = Read(s);
                         if (path == null) continue;
+                        if (Drop > 0 && path.StartsWith("/app/request", StringComparison.Ordinal)) { Drop--; continue; }
                         var (code, answer, extra) = Answer(path, headers, body);
                         string reason = code switch { 200 => "OK", 401 => "Unauthorized", 403 => "Forbidden", _ => "Bad Request" };
                         var head = Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {reason}\r\nContent-Type: application/octet-stream\r\nContent-Length: {answer.Length}\r\n" +
@@ -289,6 +291,15 @@ static class TapoChecks
         Tools.Want($"lights tapo: the session forgotten by the bulb (403) read again after a new handshake {forgot} ({hf}), timed out (error 9999) {timedOut} ({ht}), " +
                    $"an HTTP 401 {unauth} ({hu}) (want one handshake each); timed out twice in a row: {c99} '{s99.Message}' (want 500 Bulb error 9999) -",
                    forgot && timedOut && unauth && twice && bulb.BadRequests == 0);
+
+        // a call the bulb did not answer (its Wi-Fi): made once more on a new session; two in a row: it did not answer
+        bool dropped = Again(() => bulb.Drop = 1, out int hd) && bulb.Drop == 0;
+        bulb.Drop = 2;
+        var (cd2, sd2) = Ask("GET", "/api/state?host=" + Uri.EscapeDataString(host), null);
+        bulb.Drop = 0;
+        bool droppedTwice = cd2 == 504 && sd2.Message == "The bulb did not answer";
+        Tools.Want($"lights tapo: a call the bulb dropped made once more {dropped} ({hd}) (want one handshake); two dropped in a row {cd2} '{sd2.Message}' " +
+                   "(want 504 The bulb did not answer) -", dropped && droppedTwice && bulb.BadRequests == 0);
 
         // a garbled answer: an error, then the next call on a new session reads it again
         bulb.Garble = 1;

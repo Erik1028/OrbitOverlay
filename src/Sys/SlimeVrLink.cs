@@ -305,9 +305,7 @@ public sealed class SlimeVrLink : IDisposable
                             Log.Info($"slimevr: its mounting reset is {_method switch { 1 => "manual", 2 => "the pose", 3 => "the step", _ => "not set" }}{(_feet ? ", the feet too" : "")}");
                             more = true;
                         }
-                        if (news.Has)
-                            Log.Info($"slimevr: reset {(ResetKind)news.Type} {news.State switch { 0 => $"running, {news.LeftMs} ms left", 1 => "done", _ => news.Failed ? "failed" : "cancelled" }}" +
-                                     $"{(news.Parts != 0 ? $" ({SlimeGroups.Name(news.Parts)})" : "")}{(news.Phase != 0 ? $", step {news.Phase}" : "")}");
+                        if (news.Has) LogReset(news, Clock.Now);
                         if (news.Has || more || (feed && (_pub.State != State.Ok || _pub.Dialect != dialect || !SameTrackers(got, _pub.Trackers))))
                             Publish(feed ? State.Ok : _pub.State, feed ? got : null, dialect, news);
                     }
@@ -336,6 +334,7 @@ public sealed class SlimeVrLink : IDisposable
                         Interlocked.Increment(ref _sent);
                         Log.Info($"slimevr: {q.kind} reset sent{(q.parts != 0 ? $" ({SlimeGroups.Name(q.parts)})" : "")}");
                     }
+                    if (_burstN > 0 && Clock.Now - _burstAt >= Burst) SayBurst();
                     if (Clock.Now - last > Stale) { Log.Info($"slimevr: no update for {Stale} s - connecting again"); break; }
                 }
                 if (ws.State == WebSocketState.Open)
@@ -351,6 +350,7 @@ public sealed class SlimeVrLink : IDisposable
                 else if (!told) Log.Info($"slimevr: SlimeVR not running (no server on {uri}: {Inner(e)}) - trying again every {Every} s");
                 told = true;
             }
+            SayBurst();
             try { recv?.Wait(100); } catch { }               // (the receive the socket's end cut short: seen, not left to the finalizer)
             while (_resets.TryDequeue(out _)) { }          // (a reset asked for meanwhile is not sent later)
             if (_stop) break;
@@ -363,6 +363,34 @@ public sealed class SlimeVrLink : IDisposable
             }
             _wake.WaitOne(Every * 1000);
         }
+    }
+
+    // The resets in the log (any client's come to every connection - Erik's evening of 10-24 was 1092 lines of them, a line for every
+    // second of a countdown and for each yaw of a quick run of them): a reset's end only, and one ending done like the one before it (its
+    // kind and parts) within Burst seconds of it counted - said in one line once the run is over. Failed or cancelled: always a line.
+    const double Burst = 10;
+    int _burstKind = -1, _burstN;
+    ulong _burstParts;
+    double _burstAt;
+
+    void LogReset(SolarXr.ResetNews news, double now)
+    {
+        if (news.State == 0) return;
+        bool done = news.State == 1;
+        if (done && _burstKind == news.Type && _burstParts == news.Parts && now - _burstAt < Burst) { _burstN++; _burstAt = now; return; }
+        SayBurst();
+        if (done) (_burstKind, _burstParts, _burstAt) = (news.Type, news.Parts, now);
+        Log.Info($"slimevr: reset {(ResetKind)news.Type} {(done ? "done" : news.Failed ? "failed" : "cancelled")}" +
+                 $"{(news.Parts != 0 ? $" ({SlimeGroups.Name(news.Parts)})" : "")}{(news.Phase != 0 ? $", step {news.Phase}" : "")}");
+    }
+
+    // the run of resets counted: its line
+    void SayBurst()
+    {
+        if (_burstN > 0)
+            Log.Info($"slimevr: ... and {_burstN} more {(ResetKind)_burstKind} reset(s) done{(_burstParts != 0 ? $" ({SlimeGroups.Name(_burstParts)})" : "")}, " +
+                     $"each within {Burst:0} s of the one before");
+        (_burstKind, _burstN, _burstParts) = (-1, 0, 0);
     }
 
     static string Inner(Exception e)
