@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Numerics;
+using System.Threading.Tasks;
 using Valve.VR;
 
 namespace Orbit;
@@ -14,22 +15,32 @@ namespace Orbit;
 // since SteamVR tests depth (on the screen's own surface they cut stripes into it, Erik 10-25): nothing of the picture is covered. Each
 // panel a hair deeper than the next (up to 0.7 mm): two frames meeting in a joined row never fight over one depth (10-26: "jobb sarkok").
 // The frame and the light keep a clear margin round them in their pictures, so their outer edge is a smooth one, not the texture's own
-// (10-26: "simább szélek"); the corners are each style's, smoothed.
-//  - The frame in each style's own look: Modern's dark bezel, lit along its top, the screen sunk into it, a power light in the accent;
-//    Cyber's dark plate with its cards' dark-red outline and a cyan power light (the cut corners and HUD ticks were too much - 10-26);
-//    95's raised grey, XP's silver, 7's glass, the Mac's platinum, the Terminal's phosphor line. The shadow is the same in all of them.
+// (10-26: "simább szélek").
+//  - The frame in each style's own look (10-26, "minőségibb"): Modern, Cyber, XP and 7 a material drawn texel by texel (Face) - its
+//    outer edge rounded off and the lip down to the screen catching a light from above (lit and glinting where they face up, shaded
+//    where they face down), the screen in a dark seam, the corners smooth: Modern's graphite with a power light in the accent, Cyber's
+//    dark plate with its cards' dark-red outline and a cyan power light - and its HUD (Hud): a yellow tag with the monitor's number,
+//    the picture's size, a cyan segment bar, cyan brackets off two corners -, XP's warm silver, 7's glass with its sheen and streaks.
+//    95, the Mac and the Terminal in their skins' own lines (RetroSkin.Bevel), a 1995 pixel a few texels: 95's raised window edge and
+//    the screen in a sunken well, the Mac's Platinum, the Terminal's phosphor double box glowing on its black glass. The shadow is the
+//    same in all of them, its cut-out the frame's own outline.
 //  - The light: a white glow strongest along the screen's edge, fading over the bezel, which SteamVR tints (the overlay's colour) to the
 //    screen's picture - the average of its edge colours as theater's Ambilight reads them (Gfx/Ambilight.cs: a 32 x 18 copy on the GPU,
 //    read back a frame later without waiting, a little more colourful, the brightness capped, eased over ~0.4 s): at most 4 readings a
 //    second, only of a new picture; no texture is written for it, only a colour handed over. Comes with the frame.
-// A picture depends on the style and the screen's shape only: drawn once, shared by every panel of that shape, handed to SteamVR only when
-// it changes. They follow the panel's fade (after Cyber's unfold), its gaze focus size, a hand it is attached to, night mode; theater mode:
-// none (the big screen has its own room). Hidden: hidden, no readings.
+// A picture depends on the style and the screen's shape only (Cyber's frame on its panel's tag and picture size too): drawn once, shared
+// by every panel of that shape, handed to SteamVR only when
+// it changes; one nobody has shown for half a minute (a window resized to another shape) is let go. They follow the panel's fade (after
+// Cyber's unfold), its gaze focus size, a hand it is attached to, night mode; theater mode: none (the big screen has its own room).
+// Hidden: hidden, no readings.
 public sealed class ScreenFrame : IDisposable
 {
     public static Painter Painter;                    // the app's (OrbitApp); null in the tools: no overlays
-    public const float Bezel = 0.014f, Pad = 0.004f, Margin = 0.10f;   // the bezel, the clear margin round it, the shadow's room: parts of the screen's width
-    const int FrameW = 1024, ShadowW = 512;
+    public const float Bezel = 0.014f, Margin = 0.10f;   // the bezel, the shadow's room: parts of the screen's width
+    // the clear margin round the frame (its smooth edge); Cyber's wider: its brackets stand off the frame's corners in it
+    public static float Pad => Theme.Cyber ? 0.011f : 0.004f;
+    // the frame's picture sharp - its bezel ~28 texels, about a headset's pixel each at arm's length -, the light and the shadow soft anyway
+    internal const int FrameW = 2048, LightW = 1024, ShadowW = 512;
     // Drawn LAST of everything (after the lasers' 200-202), the depth test deciding what of them shows: SteamVR writes depth even for
     // their clear texels, so drawn first they hid whatever came later behind them - the keyboard under the monitors lost its top row behind
     // the shadow's empty room (Erik 10-26: "a keret mögött eltűnik a billentyűzet"). Last, a clear texel hides nothing (nothing comes after),
@@ -42,9 +53,10 @@ public sealed class ScreenFrame : IDisposable
     enum Kind { Frame, Shadow, Light }
 
     readonly string _key;
+    readonly string _tag;                             // Cyber's tag on it: the monitor's number (desktop.0: DSP-01), a window's WINDOW
     readonly float _jitter;                           // this panel's extra depth (0 - 0.7 mm)
     VrOverlay _frame, _shadow, _light;
-    IntPtr _frameTex, _shadowTex, _lightTex;          // the picture each was given last
+    Surface _frameTex, _shadowTex, _lightTex;         // the picture each was given last
     Ambilight _amb;                                   // the screen's edge colours, for its light
     double _last = -1, _nextRead;
     long _readFrame = -1;
@@ -56,6 +68,8 @@ public sealed class ScreenFrame : IDisposable
         int h = 0;
         foreach (char ch in key) h = h * 31 + ch;
         _jitter = (h & 7) * 0.0001f;
+        int d = key.IndexOf(".desktop.", StringComparison.Ordinal);
+        _tag = d >= 0 && int.TryParse(key[(d + 9)..], out int n) ? $"DSP-{n + 1:00}" : "WINDOW";
     }
 
     // after the panel has placed, sized and shown / hidden its overlay this frame. vis: its fade 0..1; show: it is a screen in its own
@@ -67,8 +81,8 @@ public sealed class ScreenFrame : IDisposable
         bool on = Painter != null && panel != null && show && panel.Visible && tex.X > 0 && tex.Y > 0;
         // (Cyber's unfold grows the screen out of a line until 80 % of its fade: the frame comes after it, in every style alike)
         float alpha = on ? panel.Alpha * Math.Clamp((vis - 0.75f) / 0.25f, 0, 1) : 0;
-        Place(ref _frame, ref _frameTex, Kind.Frame, a.MonitorFrame, alpha, panel, tex);
-        Place(ref _shadow, ref _shadowTex, Kind.Shadow, a.MonitorShadow, alpha, panel, tex);
+        Place(ref _frame, ref _frameTex, Kind.Frame, a.MonitorFrame, alpha, panel, tex, now);
+        Place(ref _shadow, ref _shadowTex, Kind.Shadow, a.MonitorShadow, alpha, panel, tex, now);
         bool light = a.MonitorFrame && alpha > 0.002f && Light(screen, now, dt);
         if (!light)
         {
@@ -77,7 +91,7 @@ public sealed class ScreenFrame : IDisposable
             _lit = false;
             return;
         }
-        Place(ref _light, ref _lightTex, Kind.Light, true, alpha, panel, tex);
+        Place(ref _light, ref _lightTex, Kind.Light, true, alpha, panel, tex, now);
         _lit = true;
     }
 
@@ -119,12 +133,12 @@ public sealed class ScreenFrame : IDisposable
 
     Vector3 _color = Vector3.One;
 
-    void Place(ref VrOverlay ov, ref IntPtr given, Kind kind, bool wanted, float alpha, VrOverlay panel, Vector2 tex)
+    void Place(ref VrOverlay ov, ref Surface given, Kind kind, bool wanted, float alpha, VrOverlay panel, Vector2 tex, double now)
     {
         if (!wanted || alpha <= 0.002f) { ov?.Hide(); return; }
         try
         {
-            var surf = Picture(kind, tex);
+            var surf = Picture(kind, tex, now, _tag);
             if (ov == null)
             {
                 string what = kind switch { Kind.Shadow => "shadow", Kind.Light => "light", _ => "frame" };
@@ -132,9 +146,10 @@ public sealed class ScreenFrame : IDisposable
                 ov.SetFlag(VROverlayFlags.IsPremultiplied, true);
                 ov.SetSortOrder(kind switch { Kind.Shadow => ShadowSort, Kind.Light => LightSort, _ => FrameSort });
                 if (kind == Kind.Light) ov.SetColor(_color.X, _color.Y, _color.Z);
-                given = IntPtr.Zero;
+                given = null;
             }
-            if (surf.Tex.NativePointer != given) { ov.SetTexture(surf.Tex); given = surf.Tex.NativePointer; }
+            // (the picture itself, not its texture's address: a new one may come to sit where a let-go one was)
+            if (surf != given) { ov.SetTexture(surf.Tex); given = surf; }
             // a little behind the screen, on a cylinder round the same axis (Erik 10-25 in VR: "bugos a monitorok széle" - on the screen's
             // own cylinder SteamVR's flat columns of the wider overlay came nearer than the screen's in places: their clear pixels hid the
             // screen there - dark stripes over it - and frame and shadow cut each other into dashes). The radius grows by 'back', the width
@@ -154,6 +169,7 @@ public sealed class ScreenFrame : IDisposable
             Log.Warn($"screen frame ({_key}): {e.Message}");
             ov?.Dispose();
             ov = null;
+            given = null;
         }
     }
 
@@ -167,25 +183,38 @@ public sealed class ScreenFrame : IDisposable
 
     // ---------------- the pictures: one per kind, style and screen shape ----------------
 
-    static readonly Dictionary<(Kind kind, int shape), Surface> _pics = new();
-    static readonly List<Surface> _retired = new();   // the last look's: an overlay may still show one until its next SetTexture
+    const double Unused = 30, Grace = 2;              // let go after this long unshown; disposed this long after (an overlay may show it till then)
+    // (Cyber's frame carries its panel's tag and picture size: one of its own per panel, the rest shared)
+    static readonly Dictionary<(Kind kind, int shape, string hud), (Surface surf, double used)> _pics = new();
+    static readonly List<(Surface surf, double at)> _retired = new();
     static int _picsFor = int.MinValue;
+    static double _sweep;
 
-    static Surface Picture(Kind kind, Vector2 tex)
+    static Surface Picture(Kind kind, Vector2 tex, double now, string tag)
     {
         if (_picsFor != Theme.Version)
         {
-            foreach (var s in _retired) s.Dispose();
-            _retired.Clear();
-            _retired.AddRange(_pics.Values);
+            foreach (var (s, _) in _pics.Values) _retired.Add((s, now));
             _pics.Clear();
             _picsFor = Theme.Version;
         }
+        if (now >= _sweep)
+        {
+            _sweep = now + 5;
+            foreach (var (key, (s, used)) in _pics)
+                if (now - used > Unused) { _retired.Add((s, now)); _pics.Remove(key); }
+            _retired.RemoveAll(r => { if (now - r.at < Grace) return false; r.surf.Dispose(); return true; });
+        }
         int shape = (int)MathF.Round(tex.Y / tex.X * 10000);
-        if (_pics.TryGetValue((kind, shape), out var surf)) return surf;
+        string res = $"{(int)tex.X}×{(int)tex.Y}", hud = Theme.Cyber && kind == Kind.Frame ? tag + " " + res : "";
+        if (_pics.TryGetValue((kind, shape, hud), out var pic))
+        {
+            _pics[(kind, shape, hud)] = (pic.surf, now);
+            return pic.surf;
+        }
         float hw = tex.Y / tex.X;
-        surf = kind switch { Kind.Shadow => DrawShadow(Painter, hw), Kind.Light => DrawLight(Painter, hw), _ => DrawFrame(Painter, hw) };
-        _pics[(kind, shape)] = surf;
+        var surf = kind switch { Kind.Shadow => DrawShadow(Painter, hw), Kind.Light => DrawLight(Painter, hw), _ => DrawFrame(Painter, hw, tag, res) };
+        _pics[(kind, shape, hud)] = (surf, now);
         return surf;
     }
 
@@ -200,145 +229,255 @@ public sealed class ScreenFrame : IDisposable
         return (h, hole, RectangleF.Inflate(hole, m, m));
     }
 
-    // each style's corner: its radius over the bezel's width (95 and the Terminal square)
-    static float Corner() => Theme.Cyber ? 0.35f
+    // each style's outer corner: its radius over the bezel's width (95, the Mac's Platinum and the Terminal square, as their windows)
+    internal static float Corner() => Theme.Cyber ? 0.35f
         : !Theme.Classic ? 0.9f
-        : Theme.Retro switch { RetroStyle.XP => 0.9f, RetroStyle.Aero => 0.8f, RetroStyle.Mac => 0.7f, _ => 0f };
+        : Theme.Retro switch { RetroStyle.XP => 0.9f, RetroStyle.Aero => 0.75f, _ => 0f };
 
-    // the frame: hollow, the bezel in the style's look, a clear margin round it. hw: the screen's height over its width
-    internal static Surface DrawFrame(Painter p, float hw)
+    // the frame: hollow, the bezel in the style's look, a clear margin round it. hw: the screen's height over its width; tag, res: Cyber's
+    // HUD on it (the panel's tag, its picture's size)
+    internal static Surface DrawFrame(Painter p, float hw, string tag = "DSP-01", string res = "2560×1440")
+    {
+        if (Theme.Cyber) return Shaded(p, hw, new Face
+        {
+            Top = 0xFF151318, Bottom = CyberHud.Page, Alpha = 1, Round = 0.2f, Lip = 0.14f, Shade = 0.7f, Gloss = 0.14f,
+            Seam = 0xF0000000, Outline = CyberHud.Edge, OutlineW = 0.08f, Led = CyberHud.Cyan,
+        }, (o, hole, m) => Hud(p, o, hole, m, tag, res));
+        if (!Theme.Classic) return Shaded(p, hw, new Face
+        {
+            Top = 0xFF222328, Bottom = 0xFF141519, Alpha = 1, Round = 0.32f, Lip = 0.16f, Shade = 0.85f, Gloss = 0.45f,
+            Seam = 0xF0000000, Led = Theme.Accent,
+        });
+        return Theme.Retro switch
+        {
+            // XP: warm silver plastic (the cream of its dialogs gone metallic), glossy, its dark outline
+            RetroStyle.XP => Shaded(p, hw, new Face
+            {
+                Top = 0xFFE4E2DA, Bottom = 0xFFBDB9AD, Alpha = 1, Round = 0.36f, Lip = 0.2f, Shade = 0.55f, Gloss = 0.45f,
+                Seam = 0xE0716F64, Outline = 0xFF716F64, OutlineW = 0.06f, Sheen = 0.03f,
+            }),
+            // 7: its window frame's glass (AeroSkin's colours) - see-through, its sheen over the upper part, the faint diagonal streaks,
+            // the dark outline with a white line inside it, the pale blue line round what it holds
+            RetroStyle.Aero => Shaded(p, hw, new Face
+            {
+                Top = AeroSkin.GlassTop, Bottom = AeroSkin.GlassBottom, Alpha = 0.74f, Round = 0.3f, Lip = 0.16f, Shade = 0.35f, Gloss = 0.85f,
+                Seam = 0xFF8BA4C3, Outline = AeroSkin.GlassEdge, OutlineW = 0.06f, Inline = 0x8CFFFFFF, InlineAt = 0.06f, InlineW = 0.05f,
+                Sheen = 0.2f, Streaks = true,
+            }),
+            RetroStyle.Mac => Drawn(p, hw, 7),
+            RetroStyle.Terminal => Drawn(p, hw, 7),
+            _ => Drawn(p, hw, 6),
+        };
+    }
+
+    // ---- Modern, Cyber, XP, 7: a material, texel by texel ----
+
+    // A bezel's material. The light comes from above and in front: the outer edge's rounding and the lip down to the screen lit (and
+    // glinting) where they face up, shaded where they face down; the flat face its colour as it is.
+    struct Face
+    {
+        public uint Top, Bottom;                      // the face's colour at the frame's top and its bottom
+        public float Alpha;                           // how solid (7's glass less)
+        public float Round, Lip;                      // the rounded outer edge's and the lip's width, over the bezel's
+        public float Shade, Gloss;                    // how much the slopes are lit and shaded; the glint on those facing the light
+        public uint Seam;                             // the dark line round the screen (its alpha: how dark)
+        public uint Outline; public float OutlineW;   // a line along the outer edge (0: none), its width over the bezel's
+        public uint Inline; public float InlineAt, InlineW;   // one a little inside it
+        public float Sheen;                           // white over the frame's upper 45 %
+        public bool Streaks;                          // 7's faint diagonal streaks
+        public uint Led;                              // the power light under the middle of the screen (0: none)
+    }
+
+    static Vector3 Rgb(uint c) => new(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f);
+    static float Al(uint c) => (c >> 24) / 255f;
+
+    // c at alpha a over what is there (premultiplied)
+    static void Over(ref Vector3 col, ref float alpha, Vector3 c, float a)
+    {
+        col = c * a + col * (1 - a);
+        alpha = a + alpha * (1 - a);
+    }
+
+    static float Pow24(float x) { float x2 = x * x, x4 = x2 * x2, x8 = x4 * x4; return x8 * x8 * x8; }
+
+    // extras: drawn over it (the outer edge, the hole, the bezel's width), before the hole is cleared
+    static Surface Shaded(Painter p, float hw, Face f, Action<RectangleF, RectangleF, float> extras = null)
     {
         var (h, hole, o) = Layout(FrameW, hw);
+        int w = FrameW;
         float m = hole.X - o.X, r = m * Corner();
-        var surf = new Surface(p.Gpu, FrameW, h);
-        p.Begin(surf.Bitmap, 0x00000000);
-        if (Theme.Cyber) FrameCyber(p, o, hole, m, r);
-        else if (!Theme.Classic) FrameModern(p, o, hole, m, r);
-        else switch (Theme.Retro)
+        float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
+        float round = MathF.Max(1, f.Round * m), lip = MathF.Max(1, f.Lip * m), seam = MathF.Max(1.2f, 0.06f * m);
+        float ow = f.OutlineW * m, ia = f.InlineAt * m, iw = f.InlineW * m;
+        float ledY = hole.Bottom + m * 0.5f, ledR = MathF.Max(1.5f, m * 0.085f), haloR = m * 0.45f;
+        float streak = o.Width / 5, sheenTo = o.Y + o.Height * 0.45f;
+        Vector3 top = Rgb(f.Top), bottom = Rgb(f.Bottom), white = Vector3.One;
+        // the light (from above: the picture's y runs down), the half-way vector to the eye straight in front; what a flat face gets
+        var L = Vector3.Normalize(new Vector3(0, -0.7f, 1));
+        var H = Vector3.Normalize(L + Vector3.UnitZ);
+        float flatSpec = Pow24(H.Z);
+        var px = new uint[w * h];
+        int y0 = Math.Max(0, (int)o.Y - 1), y1 = Math.Min(h, (int)MathF.Ceiling(o.Bottom) + 1);
+        int x0 = Math.Max(0, (int)o.X - 1), x1 = Math.Min(w, (int)MathF.Ceiling(o.Right) + 1);
+        int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;          // (the screen's columns, skipped in its rows)
+        Parallel.For(y0, y1, y =>
         {
-            case RetroStyle.XP: FrameXp(p, o, hole, m, r); break;
-            case RetroStyle.Aero: FrameAero(p, o, hole, m, r); break;
-            case RetroStyle.Mac: FrameMac(p, o, hole, m, r); break;
-            case RetroStyle.Terminal: FrameTerminal(p, o, hole, m); break;
-            default: Frame95(p, o, hole, m); break;
-        }
+            float py = y + 0.5f;
+            bool across = py < hole.Y - 1 || py > hole.Bottom + 1;
+            float ty = Math.Clamp((py - o.Y) / o.Height, 0, 1);
+            var face = Vector3.Lerp(top, bottom, ty);
+            for (int x = x0; x < x1; x++)
+            {
+                if (!across && x >= sx0 && x < sx1) { x = sx1 - 1; continue; }
+                float pxx = x + 0.5f;
+                // the outer edge: how far out of it (inside < 0) and which way is out
+                float dx = pxx - cx, dy = py - cy, qx = MathF.Abs(dx) - hx, qy = MathF.Abs(dy) - hy, so, gx, gy;
+                if (qx > 0 && qy > 0) { float l = MathF.Sqrt(qx * qx + qy * qy); so = l - r; gx = MathF.Sign(dx) * qx / l; gy = MathF.Sign(dy) * qy / l; }
+                else if (qx > qy) { so = qx - r; gx = MathF.Sign(dx); gy = 0; }
+                else { so = qy - r; gx = 0; gy = MathF.Sign(dy); }
+                float cover = Math.Clamp(0.5f - so, 0, 1);
+                if (cover <= 0) continue;
+                // the screen's edge: how far out of it (its corner square: the lip mitred there) and which way is out
+                float ox = MathF.Max(hole.X - pxx, pxx - hole.Right), oy = MathF.Max(hole.Y - py, py - hole.Bottom);
+                float dh = MathF.Max(ox, oy), hcov = Math.Clamp(dh + 0.5f, 0, 1);
+                if (hcov <= 0) continue;
+                float mx = Math.Clamp(0.5f + (ox - oy), 0, 1);           // (along the mitre: half and half, smoothed over a texel)
+                var hd = new Vector2(mx * MathF.Sign(dx), (1 - mx) * MathF.Sign(dy));
+                hd /= MathF.Max(1e-4f, hd.Length());
+                float e = -so;
+                // the slope here: the lip falling to the screen, the outer edge rounding away, the flat face between
+                var n = Vector3.UnitZ;
+                if (e < round)
+                {
+                    float u = Math.Clamp(1 - e / round, 0, 0.98f);
+                    n = new Vector3(gx * u, gy * u, MathF.Sqrt(1 - u * u));
+                }
+                float onLip = Math.Clamp(lip - dh + 0.5f, 0, 1);
+                if (onLip > 0) n = Vector3.Normalize(Vector3.Lerp(n, new Vector3(-hd.X * 0.5f, -hd.Y * 0.5f, 0.866f), onLip));
+                float lit = Vector3.Dot(n, L) / L.Z;
+                float k = MathF.Max(0.2f, 1 + f.Shade * (lit - 1));
+                float glint = MathF.Max(0, Pow24(MathF.Max(0, Vector3.Dot(n, H))) - flatSpec) / (1 - flatSpec);
+                float a = f.Alpha;
+                var col = face * k * a;
+                Over(ref col, ref a, white, Math.Clamp(f.Gloss * glint, 0, 1));
+                if (f.Sheen > 0) Over(ref col, ref a, white, f.Sheen * Math.Clamp(sheenTo - py + 0.5f, 0, 1));
+                if (f.Streaks)
+                {
+                    // 7's streaks (AeroSkin.Glass7): leaning back 0.7 of the height, a wide one and a thin one every fifth of the width
+                    float s = (pxx + 0.7f * (py - o.Y) - o.X - streak * 0.27f) % streak;
+                    if (s < 0) s += streak;
+                    float wide = Math.Clamp(MathF.Min(s, streak * 0.147f - s) + 0.5f, 0, 1);
+                    float thin = Math.Clamp(MathF.Min(s - streak * 0.2f, streak * 0.24f - s) + 0.5f, 0, 1);
+                    Over(ref col, ref a, white, 0.13f * wide + 0.1f * thin);
+                }
+                if (f.Inline != 0) Over(ref col, ref a, Rgb(f.Inline), Al(f.Inline) * Math.Clamp(MathF.Min(e - ia, ia + iw - e) + 0.5f, 0, 1));
+                if (f.Outline != 0) Over(ref col, ref a, Rgb(f.Outline), Al(f.Outline) * Math.Clamp(ow - e + 0.5f, 0, 1));
+                Over(ref col, ref a, Rgb(f.Seam), Al(f.Seam) * Math.Clamp(seam - dh + 0.5f, 0, 1));
+                if (f.Led != 0)
+                {
+                    // the power light: a soft halo, the light in it brightest in its middle
+                    float dl = MathF.Sqrt(dx * dx + (py - ledY) * (py - ledY));
+                    if (dl < haloR)
+                    {
+                        var lc = Rgb(f.Led);
+                        float t = 1 - dl / haloR;
+                        Over(ref col, ref a, lc, 0.3f * t * t);
+                        float core = Math.Clamp(ledR - dl + 0.5f, 0, 1);
+                        if (core > 0) Over(ref col, ref a, Vector3.Lerp(lc, white, 0.45f * Math.Clamp(1 - dl / ledR, 0, 1)), 0.95f * core);
+                    }
+                }
+                float c = cover * hcov;
+                col = Vector3.Min(col, new Vector3(a)) * c;
+                a *= c;
+                px[y * w + x] = ((uint)(a * 255 + 0.5f) << 24) | ((uint)(col.X * 255 + 0.5f) << 16) | ((uint)(col.Y * 255 + 0.5f) << 8) | (uint)(col.Z * 255 + 0.5f);
+            }
+        });
+        var surf = new Surface(p.Gpu, w, h);
+        using var bmp = p.CreateBitmap(px, w, h);
+        p.Begin(surf.Bitmap, 0x00000000);
+        p.Image(bmp, new RectangleF(0, 0, w, h));
+        extras?.Invoke(o, hole, m);
         p.ClearRect(hole);                                    // (the screen's place: see-through, whatever was drawn over it)
         p.End();
         return surf;
     }
 
-    // the power light under the middle of the screen: a soft halo, the light in it
-    static void Led(Painter p, RectangleF o, RectangleF hole, float m, uint c)
+    // Cyber's HUD on its frame (Erik 10-26: "jellegzetesebb cyberpunk design extrákkal" - B, HUD): its yellow caption tag with the panel's
+    // tag on the top bezel, the picture's size in its grey monospace and a cyan segment bar on the bottom one, cyan brackets standing off
+    // two opposite corners (top right, bottom left) - the style's own pieces (CyberHud.Tag / MonoAt / Segments / Brackets), the tag and
+    // the text at their own sizes scaled to the bezel
+    static void Hud(Painter p, RectangleF o, RectangleF hole, float m, string tag, string res)
     {
-        float d = MathF.Max(3, m * 0.28f), cx = o.X + o.Width / 2, cy = hole.Bottom + (o.Bottom - hole.Bottom) / 2;
-        p.Fill(new RectangleF(cx - d * 1.6f, cy - d * 1.6f, d * 3.2f, d * 3.2f), Theme.WithAlpha(c, 0.18f), d * 1.6f);
-        p.Fill(new RectangleF(cx - d / 2, cy - d / 2, d, d), Theme.WithAlpha(c, 0.9f), d / 2);
+        float x = o.X + 1.5f * m, y = o.Y + 0.2f * m, s = m * 0.62f / CyberHud.TagH;
+        p.PushScale(s, x, y);
+        CyberHud.Tag(p, x, y, tag);
+        p.PopScale();
+        float by = hole.Bottom + 0.74f * m, ts = m * 0.46f / CyberHud.TagSize;
+        p.PushScale(ts, x, by);
+        CyberHud.MonoAt(p, res, x, by, 400, CyberHud.Grey);
+        p.PopScale();
+        float bw = 3.6f * m;
+        CyberHud.Segments(p, new RectangleF(o.Right - 1.5f * m - bw, hole.Bottom + 0.3f * m, bw, 0.42f * m), 4 / 6f, CyberHud.Cyan, CyberHud.Track, 6);
+        float g = 0.55f * m;
+        CyberHud.Brackets(p, RectangleF.Inflate(o, g, g), CyberHud.Cyan, 1.3f * m, 0, 0.11f * m);
     }
 
-    // the screen sunk into the bezel: a dark line hugging it, a faint light one just outside that
-    static void Sunk(Painter p, RectangleF hole, uint dark, uint light)
-    {
-        p.Stroke(RectangleF.Inflate(hole, 1, 1), dark, 2);
-        p.Stroke(RectangleF.Inflate(hole, 2.5f, 2.5f), light, 1);
-    }
+    // ---- 95, the Mac, the Terminal: the skin's own lines ----
 
-    // Modern: a near-black bezel, its rim lit (more along the top: the light from above), the screen sunk in, the power light in the accent
-    static void FrameModern(Painter p, RectangleF o, RectangleF hole, float m, float r)
+    // the bezel 'units' of the skin's pixels across, each a whole number of texels: the face, the skin's window edge (Bevel Window: 95's
+    // raised edge, the Mac's black outline and Platinum light and shade, the Terminal's double box) and the screen in its sunken well;
+    // the Terminal's lines glowing a little on the black glass
+    static Surface Drawn(Painter p, float hw, int units)
     {
-        p.Fill(o, 0xFF101114, r);
-        p.Stroke(RectangleF.Inflate(o, -0.75f, -0.75f), Theme.WithAlpha(0xFFFFFFFF, 0.08f), 1.5f, r - 0.75f);
-        p.Fill(new RectangleF(o.X + r, o.Y + 0.5f, o.Width - 2 * r, 1.5f), Theme.WithAlpha(0xFFFFFFFF, 0.2f));
-        Sunk(p, hole, 0xFF050506, Theme.WithAlpha(0xFFFFFFFF, 0.05f));
-        Led(p, o, hole, m, Theme.Accent);
-    }
-
-    // Cyber: its page's dark plate, lit faintly along its top, its cards' thin dark-red outline, the screen sunk in, a cyan power light
-    static void FrameCyber(Painter p, RectangleF o, RectangleF hole, float m, float r)
-    {
-        p.Fill(o, CyberHud.Page, r);
-        p.Fill(new RectangleF(o.X + r, o.Y + 1.5f, o.Width - 2 * r, 1.5f), Theme.WithAlpha(CyberHud.White, 0.1f));
-        p.Stroke(RectangleF.Inflate(o, -1, -1), CyberHud.Edge, 2, MathF.Max(0, r - 1));
-        Sunk(p, hole, CyberHud.Line, Theme.WithAlpha(CyberHud.White, 0.04f));
-        Led(p, o, hole, m, CyberHud.Cyan);
-    }
-
-    // 95: the system's grey, raised (white top-left, grey and black bottom-right), the screen sunk into it - square, as everything of 1995
-    static void Frame95(Painter p, RectangleF o, RectangleF hole, float m)
-    {
-        float t = MathF.Max(2, MathF.Round(m * 0.18f));
-        p.Fill(o, 0xFFC0C0C0);
-        p.Fill(new RectangleF(o.X, o.Y, o.Width, t), 0xFFFFFFFF);
-        p.Fill(new RectangleF(o.X, o.Y, t, o.Height), 0xFFFFFFFF);
-        p.Fill(new RectangleF(o.X, o.Bottom - t, o.Width, t), 0xFF000000);
-        p.Fill(new RectangleF(o.Right - t, o.Y, t, o.Height), 0xFF000000);
-        p.Fill(new RectangleF(o.X + t, o.Bottom - 2 * t, o.Width - 2 * t, t), 0xFF808080);
-        p.Fill(new RectangleF(o.Right - 2 * t, o.Y + t, t, o.Height - 2 * t), 0xFF808080);
-        var s = RectangleF.Inflate(hole, t, t);
-        p.Fill(new RectangleF(s.X, s.Y, s.Width, t), 0xFF808080);
-        p.Fill(new RectangleF(s.X, s.Y, t, s.Height), 0xFF808080);
-        p.Fill(new RectangleF(s.X, s.Bottom - t, s.Width, t), 0xFFFFFFFF);
-        p.Fill(new RectangleF(s.Right - t, s.Y, t, s.Height), 0xFFFFFFFF);
-    }
-
-    // XP: silver, rounded, lighter at the top than at the bottom, a dark outline, a white line along its top
-    static void FrameXp(Painter p, RectangleF o, RectangleF hole, float m, float r)
-    {
-        p.Fill(o, 0xFF8C8A84, r);
-        var i = RectangleF.Inflate(o, -2, -2);
-        p.PushRoundedClip(i, r - 2);
-        p.Fill(i, 0xFFDAD8D2);
-        p.Fill(new RectangleF(i.X, i.Y + i.Height / 2, i.Width, i.Height / 2), 0xFFC8C5BD);
-        p.Fill(new RectangleF(i.X, i.Y, i.Width, 2), 0xFFF5F4F0);
-        p.PopRoundedClip();
-        Sunk(p, hole, 0xFF6F6D67, Theme.WithAlpha(0xFFFFFFFF, 0.5f));
-    }
-
-    // 7: a strip of its glass - see-through blue-grey, a sheen on its upper half, a white line inside the edge, a dark one outside
-    static void FrameAero(Painter p, RectangleF o, RectangleF hole, float m, float r)
-    {
-        p.Fill(o, Theme.WithAlpha(0xFF1B2735, 0.7f), r);
-        var g = RectangleF.Inflate(o, -1.5f, -1.5f);
-        p.PushRoundedClip(g, r - 1.5f);
-        p.Fill(g, Theme.WithAlpha(0xFFA9C6E4, 0.62f));
-        p.Fill(new RectangleF(g.X, g.Y, g.Width, g.Height * 0.45f), Theme.WithAlpha(0xFFFFFFFF, 0.16f));
-        p.PopRoundedClip();
-        p.Stroke(RectangleF.Inflate(g, -1, -1), Theme.WithAlpha(0xFFFFFFFF, 0.7f), 1.5f, r - 2.5f);
-        Sunk(p, hole, Theme.WithAlpha(0xFF1B2735, 0.8f), Theme.WithAlpha(0xFFFFFFFF, 0.3f));
-    }
-
-    // the Mac: Platinum - light grey, a black outline, white along its top and left, the screen in a grey well
-    static void FrameMac(Painter p, RectangleF o, RectangleF hole, float m, float r)
-    {
-        p.Fill(o, 0xFF000000, r);
-        var i = RectangleF.Inflate(o, -2, -2);
-        p.Fill(i, 0xFFDDDDDD, r - 2);
-        p.Fill(new RectangleF(i.X + r, i.Y, i.Width - 2 * r, 2), 0xFFFFFFFF);
-        p.Fill(new RectangleF(i.X, i.Y + r, 2, i.Height - 2 * r), 0xFFFFFFFF);
-        Sunk(p, hole, 0xFF888888, 0xFFFFFFFF);
-    }
-
-    // the Terminal: black, a phosphor line round its edge and a dim one round the screen
-    static void FrameTerminal(Painter p, RectangleF o, RectangleF hole, float m)
-    {
-        p.Fill(o, TerminalSkin.BG);
-        p.Stroke(RectangleF.Inflate(o, -2, -2), TerminalSkin.INK, 2);
-        p.Stroke(RectangleF.Inflate(hole, 2, 2), TerminalSkin.DIM, 1.5f);
+        var (h, hole, o) = Layout(FrameW, hw);
+        var surf = new Surface(p.Gpu, FrameW, h);
+        static RectangleF Snap(RectangleF r) => RectangleF.FromLTRB(MathF.Round(r.Left), MathF.Round(r.Top), MathF.Round(r.Right), MathF.Round(r.Bottom));
+        var oS = Snap(o);
+        var hS = Snap(hole);
+        float u = MathF.Max(1, MathF.Round((hS.X - oS.X) / units));
+        var well = RectangleF.Inflate(hS, 2 * u, 2 * u);
+        RectangleF In(RectangleF r) => new(r.X / u, r.Y / u, r.Width / u, r.Height / u);
+        p.Begin(surf.Bitmap, 0x00000000);
+        p.Fill(oS, Theme.RetroSkin.Face);
+        if (Theme.Retro == RetroStyle.Terminal)
+        {
+            // the phosphor's glow round the double box's lines (1 and 3 skin pixels in), the dim box round the screen's
+            p.PushClip(oS);
+            p.Smooth(true);
+            foreach (var (wd, al) in new[] { (7f, 0.05f), (4f, 0.09f) })
+            {
+                p.Stroke(RectangleF.Inflate(oS, -1.5f * u, -1.5f * u), Theme.WithAlpha(TerminalSkin.FRAME, al), wd * u);
+                p.Stroke(RectangleF.Inflate(hS, 1.5f * u, 1.5f * u), Theme.WithAlpha(TerminalSkin.DIM, al * 0.6f), wd * u * 0.6f);
+            }
+            p.Smooth(false);
+            p.PopClip();
+        }
+        p.PushScale(u, 0, 0);
+        Theme.RetroSkin.Bevel(p, In(oS), Painter.Edge.Window);
+        Theme.RetroSkin.Bevel(p, In(well), Painter.Edge.Sunken);
+        p.PopScale();
+        p.ClearRect(hole);
+        p.End();
+        return surf;
     }
 
     // the light: white (SteamVR tints it), strongest along the screen's edge and gone by 3/4 of the bezel, a faint wash over the rest of
     // it; clear where the screen is and outside the frame's (smoothed, rounded) edge
     internal static Surface DrawLight(Painter p, float hw)
     {
-        var (h, hole, o) = Layout(FrameW, hw);
+        var (h, hole, o) = Layout(LightW, hw);
         float m = hole.X - o.X, r = m * Corner();
-        int w = FrameW;
+        int w = LightW;
         var px = new uint[w * h];
         float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
+        int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;
         for (int y = 0; y < h; y++)
         {
             float py = y + 0.5f;
+            bool across = py < hole.Y - 1 || py > hole.Bottom + 1;
             for (int x = 0; x < w; x++)
             {
+                if (!across && x >= sx0 && x < sx1) { x = sx1 - 1; continue; }
                 float pxx = x + 0.5f;
                 // inside the frame's rounded edge (smoothed over a texel)?
                 float qx = MathF.Abs(pxx - cx) - hx, qy = MathF.Abs(py - cy) - hy;
@@ -362,29 +501,35 @@ public sealed class ScreenFrame : IDisposable
         return surf;
     }
 
-    // the shadow: black, strongest just under the screen, fading over its room; clear where the frame is (it never darkens the picture)
+    // the shadow: black - a soft one strongest just under the screen, fading over its room, and a tight one hugging the frame all round
+    // (where it meets what is behind it); clear where the frame is (its own outline, rounded as it is: it never darkens the picture)
     internal static Surface DrawShadow(Painter p, float hw)
     {
         float k = 1 + 2 * Margin;
         int w = ShadowW, h = Math.Max(8, (int)MathF.Round(ShadowW * (hw + 2 * Margin) / k));
         float px = ShadowW / k;                               // the screen's width, px
         float cx = w / 2f, cy = h / 2f;
-        // the frame's outer edge (cut out), the shadow's core: as wide, a little lower, its fall-off
-        float fw = px * (1 + 2 * Bezel) / 2, fh = px * (hw + 2 * Bezel) / 2;
-        float sw = fw * 0.98f, sh = fh * 0.97f, drop = px * 0.035f, blur = px * 0.075f;
+        // the frame's outer edge (cut out, half a texel in: tucked under the frame's smoothed edge), the soft one: as wide, a little lower
+        float fw = px * (1 + 2 * Bezel) / 2, fh = px * (hw + 2 * Bezel) / 2, fr = px * Bezel * Corner();
+        float sw = fw * 0.98f, sh = fh * 0.97f, drop = px * 0.035f, blur = px * 0.075f, tight = px * 0.02f;
         var a = new uint[w * h];
         for (int y = 0; y < h; y++)
         {
             float dy = MathF.Max(0, MathF.Abs(y + 0.5f - cy - drop) - sh);
             for (int x = 0; x < w; x++)
             {
-                if (MathF.Abs(x + 0.5f - cx) < fw && MathF.Abs(y + 0.5f - cy) < fh) continue;      // the frame's place: clear
+                float qx = MathF.Abs(x + 0.5f - cx) - (fw - fr), qy = MathF.Abs(y + 0.5f - cy) - (fh - fr);
+                float so = MathF.Sqrt(MathF.Max(qx, 0) * MathF.Max(qx, 0) + MathF.Max(qy, 0) * MathF.Max(qy, 0)) + MathF.Min(MathF.Max(qx, qy), 0) - fr;
+                float keep = Math.Clamp(so + 1, 0, 1);
+                if (keep <= 0) continue;                       // the frame's place: clear
                 float dx = MathF.Max(0, MathF.Abs(x + 0.5f - cx) - sw);
-                float d = MathF.Sqrt(dx * dx + dy * dy) / blur;
-                if (d >= 1) continue;
-                float s = 1 - d;
-                float v = 0.48f * s * s * (3 - 2 * s);         // smooth to nothing at the edge of its room (a keyboard behind it: only shaded)
-                a[y * w + x] = (uint)(v * 255) << 24;          // premultiplied black
+                float d = MathF.Sqrt(dx * dx + dy * dy) / blur, soft = 0, near = 0;
+                if (d < 1) { float s = 1 - d; soft = 0.42f * s * s * (3 - 2 * s); }
+                float dt = MathF.Max(0, so) / tight;
+                if (dt < 1) near = 0.24f * (1 - dt) * (1 - dt);
+                // smooth to nothing at the edge of its room; at most a half (a keyboard behind it: only shaded)
+                float v = MathF.Min(0.5f, 1 - (1 - soft) * (1 - near)) * keep;
+                if (v > 0) a[y * w + x] = (uint)(v * 255) << 24;       // premultiplied black
             }
         }
         var surf = new Surface(p.Gpu, w, h);
