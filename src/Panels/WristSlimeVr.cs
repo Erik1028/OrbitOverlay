@@ -24,7 +24,8 @@ namespace Orbit;
 // Yaw reset's: the first asks ("Reset?"), the second sends it.
 // More (Erik 10-24; WristSlimeBody.cs): the opened view's Body side (the live figure, the legs' twist, a reset of just some trackers),
 // the mounting guide, the last reset seen ("Yaw reset 12 min ago": the header, Cyber's head, the retro status line, the Terminal's
-// prompt) and each tracker's battery time left ("~2 h left" after its signal; Sys/SlimeBattery.cs).
+// prompt) and each tracker's battery time left ("~2 h left" after its signal; Sys/SlimeBattery.cs). The Drift side (Erik 10-25;
+// WristSlimeDrift.cs): how far and how fast each tracker has drifted since the last reset, the worst highlighted.
 public sealed partial class WristPanel
 {
     public const string SlimeKindIcon = "\uE805";           // Segoe's walking figure: the widget in the editor's palette
@@ -44,6 +45,13 @@ public sealed partial class WristPanel
         public float Frac, SigFrac;              // 0..1 (-1: not told)
         public StatLevel Lv, SigLv, StLv;        // the battery's, the signal's, the status' level
         public bool On, Charging;                // On: connected (not disconnected, timed out or asleep)
+        // the Drift side (WristSlimeDrift.cs): Stay Aligned's correction ("12°", "3.4°"; "–" none sent), its speed ("4°/10 min";
+        // "measuring" its first 2 minutes; "" none sent), the Terminal's forms (its font has no degree sign: "12", "4/10M"), the bar (0..1
+        // of 30°), how far (degrees), the level (amber from 10° or 5°/10 min, red from 20° or 10°/10 min)
+        public string Drift = "", DriftRate = "", DriftT = "", RateT = "";
+        public float DriftFrac, DriftAbs;
+        public StatLevel DLv;
+        public bool HasDrift;
     }
 
     readonly List<SvRow> _svRows = new(), _svPool = new();
@@ -53,6 +61,8 @@ public sealed partial class WristPanel
     CultureInfo _svCulture;
     // "5/6"; "5 of 6 connected"; what to say instead of a list (null: the list) and its hint; Cyber's note and head
     string _svCount = "–", _svOfN = "", _svMsg, _svHint, _svHintShort, _svCy = "", _svCyHead = "";
+    // a retro status line's forms of it, longest first ("6 of 6 connected", "6/6 connected", "6/6": beside Body and Drift it is narrow)
+    string[] _svOfN95 = Array.Empty<string>();
     // a 1x1's note: why nothing / "connected" / the count's forms ("6/6 connected", "6/6 up", "6/6")
     readonly string[] _svNote = new string[2], _svOnNote = new string[2], _svCountNote = new string[3];
     readonly Dictionary<(string, float, float, FontWeight, string), string> _svFits = new();
@@ -153,10 +163,12 @@ public sealed partial class WristPanel
                 if (r.Left.Length > 0) r.SigLine += " · " + r.Left;
                 r.Status = Lang.C("slimevr", StatusName(t.Status));
                 r.StLv = t.Status is SlimeVrLink.Ok or SlimeVrLink.Sleeping ? StatLevel.Ok : t.Status is SlimeVrLink.Busy or SlimeVrLink.Occluded ? StatLevel.Warn : StatLevel.Bad;
+                SvDriftTexts(r, t, culture);
                 _svRows.Add(r);
             }
         for (int i = 0; i < _svRows.Count; i++)
             if (_svRows[i].On && _svRows[i].Battery >= 0 && (_svLow < 0 || _svRows[i].Battery < _svRows[_svLow].Battery)) _svLow = i;
+        SvWorstNow(listed ? s : null);
         int n = _svRows.Count, on = listed ? s.Connected : 0;
         (_svMsg, _svHint, _svHintShort, _svNote[0], _svNote[1]) =
             !listed && (s == null || st == SlimeVrLink.State.NotRunning) ? ("SlimeVR not running", "Start SlimeVR to see your trackers", "Start SlimeVR", "not running", "off")
@@ -167,9 +179,11 @@ public sealed partial class WristPanel
         _svCount = listed ? on.ToString(culture) + "/" + n.ToString(culture) : "–";
         (_svCountNote[0], _svCountNote[1], _svCountNote[2]) = (Lang.F("{0} connected", _svCount), Lang.F("{0} up", _svCount), _svCount);
         _svOfN = listed ? Lang.F("{0} of {1} connected", on, n) : "";
+        _svOfN95 = new[] { _svOfN, _svCountNote[0], _svCount };
         _svCy = listed ? Upper(_svOfN) : Upper(_svNote[0]);
         _svCyHead = listed ? _svCy + "  //  SOLARXR" : Upper(_svMsg);
-        (_svCyYaw, _svCyLie) = (Upper(Lang.T("Yaw?")), Upper(Lang.T(LieHint)));
+        _svCyLie = Upper(LieHint);
+        for (int k = 0; k < 3; k++) _svCyLead[k] = Upper(SvLeadWords[k]);
         SvTermTexts(culture);                  // the Terminal's lines (WristSlimeVr.Term.cs)
         SvPartLevels(listed ? s : null);       // each bone's colour on the Body side (WristSlimeBody.cs)
     }
@@ -273,38 +287,64 @@ public sealed partial class WristPanel
 
     bool SvCan(PanelData d) => d.SlimeVr is { State: SlimeVrLink.State.Ok, Dialect: not SolarXr.Dialect.Unknown } && _svRows.Count > 0;
 
-    // ================= lying down: the Yaw reset first =================
+    // ================= the reset first: lying down (yaw), the trackers just put on (full, then the mounting) =================
 
     const string LieHint = "Lying down? Yaw reset";
-    // the strip's words, a 1x1's line, a retro window's button - each the first that fits whole
+    // the strip's words, a 1x1's line, a retro window's button - each the first that fits whole - by the reset first (SvLead): lying's
+    // yaw, the full reset of trackers just put on, the mounting after it
     static readonly string[] SvLieStrips = { LieHint, "Lying? Yaw reset", "Yaw reset?" }, SvLieNotes = { "Lying? Yaw reset", "Yaw reset?", "Yaw?" },
         SvLie95 = { "Lying? &Yaw Reset", "&Yaw Reset?" }, SvLieNotes95 = { "Yaw reset?", "Yaw?" };
-    string _svCyYaw = "", _svCyLie = "";
-    int _svHints;                              // the lying hints drawn so far (the tools read it)
+    static readonly string[][] SvLeadStrips = { SvLieStrips, new[] { "Trackers on? Full reset", "Put on? Full reset", "Full reset?" },
+            new[] { "Now the mounting reset", "Now mounting", "Mounting?" } },
+        SvLeadNotes = { SvLieNotes, new[] { "On? Full reset", "Full reset?", "Full?" }, new[] { "Now mounting", "Mounting?", "Mount?" } },
+        SvLead95 = { SvLie95, new[] { "On? &Full Reset", "&Full Reset?" }, new[] { "Now &Mounting", "&Mounting?" } },
+        SvLeadNotes95 = { SvLieNotes95, new[] { "Full reset?", "Full?" }, new[] { "Mounting?", "Mount?", "Mount" } };
+    static readonly string[] SvLeadWords = { "Yaw?", "Full?", "Mount?" };      // Cyber's and the Terminal's 1x1: under the value
+    readonly string[] _svCyLead = { "", "", "" };
+    string _svCyLie = "";
+    int _svHints;                              // the hints drawn so far - lying's, put on's (the tools read it)
 
     // (after SvNow: its rows)
     bool SvLying(PanelData d) => d.SlimeLying && SvCan(d);
 
-    // the card's strip: the Yaw reset as a button the width of the card - the accent (Cyber cyan), amber while it asks; its words the
-    // hint at rest, else the button's ("Reset?", "3 s", "Done")
-    void SvLieStrip(RectangleF b, PanelData d, int id)
+    // which reset the face puts first: 0 the yaw (lying down - first: a full or mounting reset lying is no good), 1 the full reset (the
+    // trackers just put on: Sys/SlimePutOn.cs), 2 the mounting after it (a tap opens the view: its guide says how); -1 none. A put-on the
+    // view's Later sent away is not put first again.
+    int SvLead(PanelData d)
     {
-        _svHints++;
-        var (label, asking, counting) = SvButton(0, d, false);
-        float ls = MathF.Min(18, MathF.Max(SmallText, b.Height * 0.3f)), room = b.Width - 20 - 8 - 16 - 2;
-        if (!asking && !counting && label == Lang.T(SvResetNames[0])) label = SvFirstFit(SvLieStrips, room, ls);
-        label = SvCut(label, room, ls, FontWeight.SemiBold);      // (kept: Press would cut it on every frame)
-        if (Press(Ui.Id("wsvl", id), b, SvIcons[0], label, true, SvCan(d), 20, false, accentFill: !Theme.Cyber && !asking,
-                fill: asking ? Bento.Warn : CyberHud.Cyan))
-            SvResetTap(0, d, view: false);
+        if (!SvCan(d)) return -1;
+        if (d.SlimeLying) return 0;
+        if (_svLaterAt >= 0 && d.SlimePutOnAt == _svLaterAt) return -1;
+        return d.SlimePutOn switch { SlimePutOn.Step.Full => 1, SlimePutOn.Step.Mount => 2, _ => -1 };
     }
 
-    // a 1x1's line under its value: "Lying? Yaw reset" (shorter where it does not fit) in the accent - a tap opens the view, its Yaw
-    // reset lit
-    void SvLieNote(float x, float by, float iw)
+    // the card's strip: the reset first as a button the width of the card - the accent (Cyber cyan), amber while it asks; its words the
+    // hint at rest, else the button's ("Reset?", "3 s", "Done"). The mounting: a tap opens the view (the step's guide is there)
+    void SvLieStrip(RectangleF b, PanelData d, int id, int k, WatchWidget w)
     {
         _svHints++;
-        TextAt(SvFirstFit(SvLieNotes, iw, 15), x, by, iw + 2, Bento.Accent, 15, FontWeight.SemiBold);
+        var (label, asking, counting) = SvButton(k, d, false);
+        float ls = MathF.Min(18, MathF.Max(SmallText, b.Height * 0.3f)), room = b.Width - 20 - 8 - 16 - 2;
+        if (!asking && !counting && label == Lang.T(SvResetNames[k])) label = SvFirstFit(SvLeadStrips[k], room, ls);
+        label = SvCut(label, room, ls, FontWeight.SemiBold);      // (kept: Press would cut it on every frame)
+        if (Press(Ui.Id("wsvl", id), b, SvIcons[k], label, true, SvCan(d), 20, false, accentFill: !Theme.Cyber && !asking,
+                fill: asking ? Bento.Warn : CyberHud.Cyan))
+            SvLeadTap(k, d, w);
+    }
+
+    // a tap on the reset first: the yaw or full reset asks, the second sends it; the mounting opens the view
+    void SvLeadTap(int k, PanelData d, WatchWidget w)
+    {
+        if (k == 2) OpenDetail(w);
+        else SvResetTap(k, d, view: false);
+    }
+
+    // a 1x1's line under its value: "Lying? Yaw reset" / "On? Full reset" / "Now mounting" (shorter where it does not fit) in the accent - a
+    // tap opens the view, that reset lit
+    void SvLieNote(float x, float by, float iw, int k)
+    {
+        _svHints++;
+        TextAt(SvFirstFit(SvLeadNotes[k], iw, 15), x, by, iw + 2, Bento.Accent, 15, FontWeight.SemiBold);
     }
 
     // the first of the forms that fits w whole (semibold; the last one else)
@@ -335,8 +375,8 @@ public sealed partial class WristPanel
     void SlimeOrbit(RectangleF r, WatchWidget w, PanelData d, int id)
     {
         SvNow(d);
-        int n = _svRows.Count;
-        bool lie = SvLying(d);
+        int n = _svRows.Count, lead = SvLead(d);
+        bool lie = lead >= 0;
         float pad = PadX(r), iw = r.Width - 2 * pad, x = r.X + pad;
         if (w.W == 1 && w.H == 1)
         {
@@ -345,7 +385,7 @@ public sealed partial class WristPanel
             {
                 // no battery to show: the count (or "–") and why under it
                 ValueUnit(x, r.Y + SBase, iw, n > 0 ? _svCount : "–", null, Hero, 20, n > 0 ? Bento.Text : Bento.Faint);
-                if (lie) SvLieNote(x, r.Y + NoteBase, iw);
+                if (lie) SvLieNote(x, r.Y + NoteBase, iw, lead);
                 else Note(x, r.Y + NoteBase, iw, n > 0 ? _svOnNote : _svNote);
                 return;
             }
@@ -355,7 +395,7 @@ public sealed partial class WristPanel
             float dw = e.Lv != StatLevel.Ok && Bento.Badge ? DotW : 0, vs = HeroFit(e.Pct, null, iw - dw).vs;
             float vw = ValueText(x, r.Y + SBase, e.Pct, vs, Bento.Level(e.Lv, Bento.Text), null);
             if (dw > 0) StatusDot(x + vw + 11, r.Y + SBase - vs * DigitH / 2, e.Lv);
-            if (lie) SvLieNote(x, r.Y + NoteBase, iw);
+            if (lie) SvLieNote(x, r.Y + NoteBase, iw, lead);
             else Note(x, r.Y + NoteBase, iw, _svCountNote);
             return;
         }
@@ -367,10 +407,10 @@ public sealed partial class WristPanel
             return;
         }
         // lying: one row high, the strip in the bars' place; taller, the strip first and the rows under it
-        if (lie && w.H == 1) { SvLieStrip(new RectangleF(x, r.Y + 38, iw, r.Bottom - 10 - (r.Y + 38)), d, id); return; }
+        if (lie && w.H == 1) { SvLieStrip(new RectangleF(x, r.Y + 38, iw, r.Bottom - 10 - (r.Y + 38)), d, id, lead, w); return; }
         if (w.H == 1) { SvBars(new RectangleF(x, r.Y + 36, iw, r.Bottom - 10 - (r.Y + 36)), id); return; }
         float top = r.Y + 34;
-        if (lie) { float sh = _big ? 50 : 38; SvLieStrip(new RectangleF(x, top + 2, iw, sh), d, id); top += sh + 10; }
+        if (lie) { float sh = _big ? 50 : 38; SvLieStrip(new RectangleF(x, top + 2, iw, sh), d, id, lead, w); top += sh + 10; }
         // tall: a row each - where (a bolt in front while charging), the battery at the right, its line under them
         var area = new RectangleF(x, top, iw, r.Bottom - 10 - top);
         const float gapX = 12;
@@ -448,8 +488,9 @@ public sealed partial class WristPanel
         _svBodyDrawn = false;                      // (the Body side sets it again: WristSlimeBody.cs)
         if (Theme.Cyber) { CyberSlimeDetail(E, d); return; }
         SvNow(d);
+        SvPlanNow(d);                              // (the charge plan: WristSlimeCharge.cs)
         int n = _svRows.Count;
-        bool lie = SvLying(d);
+        bool lie = SvLying(d), plan = !lie && SvPlan;
         var guide = SvGuideNow(d, out int gk);
         bool body = _svBody && n > 0 && guide == Guide.None;
         // Trackers | Body left of the X (WristSlimeBody.cs); how many are connected and the last reset after the name (the Body side: without
@@ -459,7 +500,8 @@ public sealed partial class WristPanel
         var B = new RectangleF(E.X + 24, E.Bottom - 22 - 56, E.Width - 48, 56);
         if (guide != Guide.None) { SvGuideCard(new RectangleF(E.X + 24, E.Y + 78, E.Width - 48, B.Y - 16 - (E.Y + 78)), d, guide, gk); SvButtons(B, d); return; }
         if (body) { SvBody(E, B, d); return; }
-        var L = new RectangleF(E.X + 24, E.Y + 78, E.Width - 48, B.Y - 16 - (lie ? 36 : 0) - (E.Y + 78));      // (lying: the hint's line over the buttons)
+        if (_svDrift && n > 0) { SvDrift(new RectangleF(E.X + 24, E.Y + 78, E.Width - 48, B.Y - 16 - (E.Y + 78)), d); SvButtons(B, d); return; }
+        var L = new RectangleF(E.X + 24, E.Y + 78, E.Width - 48, B.Y - 16 - (lie || plan ? 36 : 0) - (E.Y + 78));      // (lying: the hint's line over the buttons; else the charge plan's)
         if (n == 0) SvEmpty(L, 22);
         else
         {
@@ -476,6 +518,7 @@ public sealed partial class WristPanel
             }
         }
         if (lie) SvLieLine(new RectangleF(E.X + 24, B.Y - 44, E.Width - 48, 32));
+        else if (plan) SvPlanLine(new RectangleF(E.X + 24, B.Y - 44, E.Width - 48, 32));
         SvButtons(B, d);
     }
 
@@ -559,19 +602,20 @@ public sealed partial class WristPanel
             CyberCaption(x, r, iw + pad - CyTagX, CapSlime);
             float barY0 = r.Bottom - (_big ? 18 : 15) - (_big ? 6 : 5), by0 = barY0 - (_big ? 13 : 9);
             var bar0 = new RectangleF(x, barY0, iw, _big ? 6 : 5);
-            bool lie1 = SvLying(d);                 // lying: "YAW?" in the yellow where the count was
+            int lead1 = SvLead(d);                  // lying: "YAW?" in the yellow where the count was (just put on: "FULL?", then "MOUNT?")
+            bool lie1 = lead1 >= 0;
             if (lie1) _svHints++;
             if (_svLow < 0)
             {
                 string v = n > 0 ? _svCount : "–";
                 float vw0 = CyValue(x, by0, v, MathF.Min(34, (by0 - r.Y - 33) / CyCap), n > 0 ? CyW : CyberHud.Faint);
-                string why = lie1 ? _svCyYaw : Upper(n > 0 ? _svOnNote[1] : _svNote[1]);
+                string why = lie1 ? _svCyLead[lead1] : Upper(n > 0 ? _svOnNote[1] : _svNote[1]);
                 if (right - (x + vw0 + 8) >= CyMonoW(why)) CyMono(why, x + vw0 + 8, by0, right - x - vw0 - 8, lie1 ? CyY : CyG);
                 CyberMeter(bar0, -1, CyberHud.Faint, Ui.Id("wsv", id * 16), 5);
                 return;
             }
             var e = _svRows[_svLow];
-            string tail = lie1 ? _svCyYaw : _svCount;
+            string tail = lie1 ? _svCyLead[lead1] : _svCount;
             float nw = CyMonoW(tail);
             float vs = CyFit(e.Pct, iw - nw - 6, MathF.Min((by0 - r.Y - 33) / CyCap, _big ? 58 : 40));
             if (vs < 24) { nw = 0; vs = CyFit(e.Pct, iw, MathF.Min((by0 - r.Y - 33) / CyCap, 40)); }
@@ -588,8 +632,9 @@ public sealed partial class WristPanel
                 CyMono(SvCut(Upper(_svHint), iw, CyNote, FontWeight.SemiBold, CyberHud.Mono), x, r.Y + MathF.Min(66, r.Height * 0.5f) + 20, iw + 2, CyberHud.Faint);
             return;
         }
-        bool lie = SvLying(d);
-        if (lie && w.H == 1) { SvLieStrip(new RectangleF(x, r.Y + 38, iw, r.Bottom - 12 - (r.Y + 38)), d, id); return; }
+        int lead = SvLead(d);
+        bool lie = lead >= 0;
+        if (lie && w.H == 1) { SvLieStrip(new RectangleF(x, r.Y + 38, iw, r.Bottom - 12 - (r.Y + 38)), d, id, lead, w); return; }
         if (w.H == 1)
         {
             // a stack of blocks per tracker, its two letters under it
@@ -618,7 +663,7 @@ public sealed partial class WristPanel
         }
         // tall: a row each (lying: the strip first)
         float top = r.Y + 34, bottom = r.Bottom - 12;
-        if (lie) { float sh = _big ? 50 : 38; SvLieStrip(new RectangleF(x, top + 2, iw, sh), d, id); top += sh + 10; }
+        if (lie) { float sh = _big ? 50 : 38; SvLieStrip(new RectangleF(x, top + 2, iw, sh), d, id, lead, w); top += sh + 10; }
         int rows = Math.Max(1, (int)((bottom - top) / (_big ? 36 : 26)));
         var pk = SvPick(Math.Min(rows, 12));
         float rh = MathF.Min(_big ? 54 : 30, (bottom - top) / pk.Count);
@@ -643,6 +688,7 @@ public sealed partial class WristPanel
     void CyberSlimeDetail(RectangleF E, PanelData d)
     {
         SvNow(d);
+        SvPlanNow(d);
         CyFrame();
         int n = _svRows.Count;
         var guide = SvGuideNow(d, out int gk);
@@ -651,11 +697,12 @@ public sealed partial class WristPanel
         string head = n > 0 && SvLast(d, true, !body) is { } last ? SvJoin(_svCy, last, "  //  ") : _svCyHead;
         if (nr - nx > 40) CyMono(SvCut(head, nr - nx, CyNote, FontWeight.SemiBold, CyberHud.Mono), nx, E.Y + 23 + (26 + CyberHud.CapH(_p, CyNote)) / 2,
             nr - nx, n > 0 ? CyC : CyG);
-        bool lie = SvLying(d);
+        bool lie = SvLying(d), plan = !lie && SvPlan;
         var B = new RectangleF(E.X + 24, E.Bottom - 22 - 56, E.Width - 48, 56);
         if (guide != Guide.None) { SvGuideCard(new RectangleF(E.X + 24, E.Y + 74, E.Width - 48, B.Y - 14 - (E.Y + 74)), d, guide, gk); SvButtons(B, d); return; }
         if (body) { SvBody(E, B, d); return; }
-        var L = new RectangleF(E.X + 24, E.Y + 74, E.Width - 48, B.Y - 14 - (lie ? 30 : 0) - (E.Y + 74));
+        if (_svDrift && n > 0) { SvDrift(new RectangleF(E.X + 24, E.Y + 74, E.Width - 48, B.Y - 14 - (E.Y + 74)), d); SvButtons(B, d); return; }
+        var L = new RectangleF(E.X + 24, E.Y + 74, E.Width - 48, B.Y - 14 - (lie || plan ? 30 : 0) - (E.Y + 74));
         if (n == 0)
         {
             CyMono(SvCut(Upper(_svMsg ?? "No trackers"), L.Width, 17, FontWeight.SemiBold, CyberHud.Mono), L.X, L.Y + L.Height / 2, L.Width + 2, CyG, 17);
@@ -694,6 +741,7 @@ public sealed partial class WristPanel
             if (shown < n) CyMono(SvCut(Upper(MoreText(n - shown)), L.Width, CyNote, FontWeight.SemiBold, CyberHud.Mono), L.X, L.Bottom + 10, L.Width, CyG);
         }
         if (lie) SvLieLine(new RectangleF(E.X + 24, B.Y - 34, E.Width - 48, 30));
+        else if (plan) SvPlanLine(new RectangleF(E.X + 24, B.Y - 34, E.Width - 48, 30));
         SvButtons(B, d);                           // (Press draws the HUD's buttons in Cyber)
     }
 
@@ -712,12 +760,14 @@ public sealed partial class WristPanel
             float vy = MathF.Floor(c.Y + (c.Height - 28) / 2);
             var e = _svLow >= 0 ? _svRows[_svLow] : null;
             string v = e != null ? e.Pct : n > 0 ? _svCount : "--";
-            bool lie1 = SvLying(d);                 // lying: "Yaw reset?" bold in the highlight colour under the value
+            int lead1 = SvLead(d);                  // lying: "Yaw reset?" bold in the highlight colour under the value (put on: "Full reset?")
+            bool lie1 = lead1 >= 0;
             if (lie1) _svHints++;
             _ui.Text95(SvFit95(v, c.Width - 2, true, 13), new RectangleF(c.X, vy, c.Width, 15), e != null && e.Lv != StatLevel.Ok ? low95 : ink, true, TextAlignment.Center, size: 13);
-            _ui.Text95(SvFit95(lie1 ? SvFirstFit95(SvLieNotes95, c.Width - 2, true) : e != null ? _svCount : n > 0 ? _svOnNote[1] : _svNote[1], c.Width - 2, lie1),
+            bool b1 = lie1 && lead1 != 2;           // (the mounting's words not bold: "Mounting?" is long for a 1x1)
+            _ui.Text95(SvFit95(lie1 ? SvFirstFit95(SvLeadNotes95[lead1], c.Width - 2, b1) : e != null ? _svCount : n > 0 ? _svOnNote[1] : _svNote[1], c.Width - 2, b1),
                 new RectangleF(c.X, vy + 15, c.Width, 13),
-                lie1 ? (light ? 0xFFFFFFFF : Theme.W95Navy) : grey, lie1, TextAlignment.Center);
+                lie1 ? (light ? 0xFFFFFFFF : Theme.W95Navy) : grey, b1, TextAlignment.Center);
             return;
         }
         if (n == 0)
@@ -732,16 +782,20 @@ public sealed partial class WristPanel
                 _ui.Text95(SvFit95(hint, c.Width - 6), new RectangleF(c.X + 3, my + 15, c.Width - 6, 13), grey, false, TextAlignment.Center);
             return;
         }
-        if (SvLying(d))
+        if (SvLead(d) is var lk and >= 0)
         {
-            // lying: the Yaw reset first - the window's default button (its outline), held in while it asks; what fits under it
+            // lying: the Yaw reset first - the window's default button (its outline), held in while it asks; what fits under it (just put
+            // on: the Full reset, then the Mounting - that one opens the window)
             _svHints++;
-            var (label, asking, counting) = SvButton(0, d, true);
-            if (!asking && !counting && label == Lang.T(SvResetNames95[0])) label = SvFirstFit95(SvLie95, c.Width - 14);
+            var (label, asking, counting) = SvButton(lk, d, true);
+            if (!asking && !counting && label == Lang.T(SvResetNames95[lk])) label = SvFirstFit95(SvLead95[lk], c.Width - 14);
+            // (a form that fits by its label's width whole - its '&' is no letter: cut by the plain text's, it lost its end and its key)
+            label = Lang.T(label);
+            if (_ui.LabelWidth95(label) > c.Width - 14) label = SvFit95(label, c.Width - 14);
             float bh = MathF.Min(23, MathF.Floor(c.Height - 4));
-            if (_ui.Button95(Ui.Id("wsvl", id), new RectangleF(c.X + 2, c.Y + 2, c.Width - 4, bh), SvFit95(label, c.Width - 14), SvCan(d), !asking && !counting,
+            if (_ui.Button95(Ui.Id("wsvl", id), new RectangleF(c.X + 2, c.Y + 2, c.Width - 4, bh), label, SvCan(d), !asking && !counting,
                     asking || counting))
-                SvResetTap(0, d, view: false);
+                SvLeadTap(lk, d, w);
             c = new RectangleF(c.X, c.Y + bh + 4, c.Width, c.Height - bh - 4);
             if (c.Height < 20) return;
         }
@@ -813,12 +867,14 @@ public sealed partial class WristPanel
     void Slime95Detail(RectangleF c, PanelData d)
     {
         SvNow(d);
+        SvPlanNow(d);
         _svBodyDrawn = false;                  // (SvBody95 sets it again)
         int n = _svRows.Count;
         // the Body button left of OK, pushed in while the window shows the body (the recap's Today; WristSlimeBody.cs); the status line
         // between them
-        if (_ui.Button95("wsv95body", new RectangleF(c.X, c.Bottom + 5, 75, 23), "Body", n > 0, false, _svBody && n > 0)) SvSetBody(!_svBody);
-        float sx = c.X + 75 + 8, sw = c.Right - 75 - 8 - sx;
+        if (_ui.Button95("wsv95body", new RectangleF(c.X, c.Bottom + 5, 60, 23), "Body", n > 0, false, _svBody && n > 0)) SvSetBody(!_svBody);
+        if (_ui.Button95("wsv95drift", new RectangleF(c.X + 64, c.Bottom + 5, 60, 23), "Drift", n > 0, false, _svDrift && n > 0)) SvSetDrift(!_svDrift);
+        float sx = c.X + 124 + 8, sw = c.Right - 75 - 8 - sx;
         var guide = SvGuideNow(d, out int gk);
         bool body = _svBody && n > 0 && guide == Guide.None;
         // lying: the hint on the status line (bold), Yaw Reset the default button; the Body side's pose on a side: to lie on the back first
@@ -842,6 +898,7 @@ public sealed partial class WristPanel
         }
         if (guide != Guide.None) { SvGuide95(new RectangleF(c.X, c.Y, c.Width, by - 6 - c.Y), d, guide, gk); return; }
         var box = new RectangleF(c.X, c.Y, c.Width, by - 6 - c.Y);
+        if (_svDrift && n > 0) { SvDrift95(box); return; }
         if (n == 0)
         {
             W95Icons.Draw(_p, W95Icons.Id.Info32, c.X + 12, c.Y + 18);
@@ -917,8 +974,9 @@ public sealed partial class WristPanel
         }
         if (roll) return _svRoll95 ??= Array.ConvertAll(SvRollHints, Lang.T);
         if (SvLying(d)) return SvOne(Lang.T(LieHint));
+        if (_svPlanShort && _svRows.Count > 0) return _svPlanLines;       // (a tracker that would not last the session: WristSlimeCharge.cs)
         if (_svRows.Count > 0 && SvLast(d) is { } last) return SvOne(last);
-        return SvOne(_svRows.Count > 0 ? _svOfN : Lang.T(_svMsg ?? "No trackers"));
+        return _svRows.Count > 0 ? _svOfN95 : SvOne(Lang.T(_svMsg ?? "No trackers"));
     }
 
     // a text (translated) as the status line's one form (kept)

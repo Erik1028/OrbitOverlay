@@ -15,12 +15,17 @@ namespace Orbit;
 // watch's or the card's second tap sends one.
 // The Body side (Erik 10-24; WristSlimeBody.cs): while it shows on a watch that can be seen, the link asks for the skeleton's bones too
 // (20 a second; SlimeVrLink.WantPose) and the watch gets each pose as it comes; else they are not asked for (2 s after it closed).
+// The put-on helper and the charge plan (Erik 10-26; Sys/SlimePutOn.cs, Sys/SlimeCharge.cs): the trackers just put on, the widget offers
+// the full reset, then the mounting reset (with the alerts on a card offers the full reset, and names a tracker that would not last the
+// session); the usual session and drain are learned from what the link sees and kept in the settings (SlimeVrConfig) when they change.
 public sealed partial class OrbitApp
 {
     readonly SlimeVrLink _slime = new();
     readonly SlimeAlerts _slimeAlerts = new();
     readonly List<SlimeAlerts.Note> _slimeNotes = new();
-    Func<bool> _slimeYaw;                        // the card's second tap (made once)
+    Func<bool> _slimeYaw, _slimeFull;            // the cards' second taps (made once)
+    readonly SlimePutOn _slimePutOn = new();
+    SlimeCharge _slimeCharge;                    // (made with the settings' learned numbers)
     double _slimeSeen = -100;
 
     void UpdateSlimeVr(double now)
@@ -31,6 +36,21 @@ public sealed partial class OrbitApp
         _slime.Active = (want && now - _slimeSeen < 20) || alerts;
         var s = _slime.Get();
         _data.SlimeVr = want ? s : null;
+        // the charge plan's session and drain, learned (saved when they change); the trackers just put on
+        var sc = C.SlimeVr;
+        _slimeCharge ??= new SlimeCharge(sc?.UsualSessionMin ?? 0, sc?.UsualDrainPctH ?? 0);
+        _slimeCharge.Update(now, _slime.Active ? s : null);
+        if (_slimeCharge.Learned)
+        {
+            C.SlimeVr ??= new SlimeVrConfig();
+            (C.SlimeVr.UsualSessionMin, C.SlimeVr.UsualDrainPctH) = (MathF.Round(_slimeCharge.UsualMin, 1), MathF.Round(_slimeCharge.UsualDrain, 2));
+            _slimeCharge.Saved();
+            _cfg.MarkDirty();
+            Log.Info($"slimevr: learned a usual session of {_slimeCharge.UsualMin:0} min, a drain of {_slimeCharge.UsualDrain:0.0} % an hour");
+        }
+        bool putOn = _slimePutOn.Update(now, _slime.Active ? s : null);
+        if (putOn) Log.Info($"slimevr: the trackers put on - the full reset offered ({s.Connected} connected)");
+        (_data.SlimePutOn, _data.SlimePutOnAt, _data.SlimeCharge) = want ? (_slimePutOn.Now, _slimePutOn.At, _slimeCharge) : (SlimePutOn.Step.None, -1, null);
         bool body = want && _wrist != null && _wrist.SlimeBodyOn && now - _slimeSeen < 1;          // (on a watch in view now)
         _slime.WantPose = body;
         _data.SlimePose = body ? _slime.GetPose() : null;
@@ -46,6 +66,11 @@ public sealed partial class OrbitApp
             _notifyIn.Incoming.Enqueue(SlimeAlerts.YawCard(_slimeYaw ??= () => _slime.Reset(SlimeVrLink.ResetKind.Yaw)));
             Log.Info("slimevr: lying down - the Yaw reset offered on a card");
         }
+        if (putOn && !lying)
+        {
+            buzz = true;
+            _notifyIn.Incoming.Enqueue(SlimeAlerts.PutOnCard(_slimeFull ??= () => _slime.Reset(SlimeVrLink.ResetKind.Full), SlimeShortOnes(s, now)));
+        }
         _slimeNotes.Clear();
         _slimeAlerts.Trackers(now, s, _slimeNotes);
         for (int i = 0; i < _slimeNotes.Count; i++)
@@ -56,6 +81,15 @@ public sealed partial class OrbitApp
             Log.Info($"slimevr alert: {n.Name}{(n.Count > 1 ? $" ({n.Count} trackers)" : "")} {(n.Kind == SlimeAlerts.Kind.Low ? $"battery {n.Battery} % (under {SlimeAlerts.LowPct} %)" : n.Kind == SlimeAlerts.Kind.Lost ? $"lost (status {n.Status})" : "back")}");
         }
         if (buzz) SlimeBuzz(twice);
+    }
+
+    // the trackers that would not last the usual session, their names joined ("Right ankle, Left ankle"; null: none) - the put-on card's
+    string SlimeShortOnes(SlimeVrLink.Snapshot s, double now)
+    {
+        string names = null;
+        foreach (var t in s.Trackers)
+            if (_slimeCharge.Short(t, now)) names = names == null ? WristPanel.SlimeName(t) : names + ", " + WristPanel.SlimeName(t);
+        return names;
     }
 
     // the watch's hand buzzes like it does for a friend - twice for a tracker lost (the second pulse a moment later: UpdateRoom)

@@ -18,10 +18,13 @@ namespace Orbit;
 // SIDE ("L THIGH  +32 OUT  6", bright from 15°); keys for the groups ([A] ALL, [L] LEGS, [<] LEFT, [>] RIGHT, [U] UPPER - lit when
 // picked) over [Y] YAW and [F] FULL. The guide: `slimevr mount --step` (or --pose) with a stick figure of characters, the phase lines
 // and a [######----] bar. The prompt at rest: "> YAW RESET 12 MIN AGO". The tracker list has a LEFT column (its battery's time left).
+// The Drift side (Erik 10-25; WristSlimeDrift.cs): [F3] DRIFT, `slimevr drift` - each tracker's drift since the last reset and its speed
+// in columns, the one drifting most bright and named under them.
 public sealed partial class WristPanel
 {
     // the box's first line ("5/6 UP  LOW 23%", shorter "5/6 23%"); the opened view's prompt line at rest; lying: the key's words
-    string _svT1 = "", _svT1Short = "", _svTPrompt = "", _svTLieKey = "", _svTLie = "";
+    string _svT1 = "", _svT1Short = "", _svTPrompt = "", _svTLieKey = "";
+    readonly string[] _svTLead = { "", "", "" };   // the key of the reset first (SvLead): LYING? [Y] YAW, ON? [F] FULL, NOW [M] MOUNT
     static readonly string[] SvTKeys = { "[Y] YAW", "[F] FULL", "[M] MOUNT" };
     static readonly string[] _hashes = Runs('#'), _dashes = Runs('-');
 
@@ -40,7 +43,9 @@ public sealed partial class WristPanel
         _svT1Short = n == 0 ? "" : _svLow >= 0 ? _svCount + " " + _svRows[_svLow].Pct : _svCount;
         _svTPrompt = "> " + (n > 0 ? _svOfN : Lang.T(_svMsg ?? "No trackers")).ToUpper(culture);
         _svTLieKey = Lang.T("LYING?");
-        _svTLie = _svTLieKey + " " + Lang.T(SvTKeys[0]);
+        _svTLead[0] = _svTLieKey + " " + Lang.T(SvTKeys[0]);
+        _svTLead[1] = Lang.T("ON?") + " " + Lang.T(SvTKeys[1]);
+        _svTLead[2] = Lang.T("NOW") + " " + Lang.T(SvTKeys[2]);
     }
 
     // a text cut to w in the terminal's font, kept with the other cut texts
@@ -75,9 +80,10 @@ public sealed partial class WristPanel
         if (w.W == 1 && w.H == 1 || c.Width < 70)
         {
             var e = _svLow >= 0 ? _svRows[_svLow] : null;
-            bool lie1 = SvLying(d);                 // lying: YAW? under the value
+            int lead1 = SvLead(d);                  // lying: YAW? under the value (put on: FULL?, then MOUNT?)
+            bool lie1 = lead1 >= 0;
             if (lie1) _svHints++;
-            TValue(c, e != null ? e.Pct : n > 0 ? _svCount : "--", lie1 ? _svCyYaw : T.Up(Lang.T(e != null ? _svCount : n > 0 ? _svOnNote[1] : _svNote[1])),
+            TValue(c, e != null ? e.Pct : n > 0 ? _svCount : "--", lie1 ? _svCyLead[lead1] : T.Up(Lang.T(e != null ? _svCount : n > 0 ? _svOnNote[1] : _svNote[1])),
                 e != null && e.Lv != StatLevel.Ok ? T.HOT : n > 0 ? T.INK : T.DIM);
             return;
         }
@@ -91,13 +97,14 @@ public sealed partial class WristPanel
             if (hint != null) TCaps(SvTFit(hint, c.Width - 6), c.X + 3, my + 11, T.FAINT);
             return;
         }
-        if (SvLying(d))
+        if (SvLead(d) is var lk and >= 0)
         {
-            // lying: the Yaw reset first - a lit key over the lines ("SURE?" after a first tap, then the server's countdown)
+            // lying: the Yaw reset first - a lit key over the lines ("SURE?" after a first tap, then the server's countdown); just put on:
+            // the Full reset, then the Mounting (that one opens the window)
             _svHints++;
-            var (label, asking, counting) = SvButton(0, d, true);
-            string key = asking ? Lang.T("SURE?") : !counting && label == Lang.T(SvResetNames95[0]) ? _svTLie : T.Up(label);
-            if (TKey(Ui.Id("wsvl", id), new RectangleF(c.X + 2, c.Y + 1, c.Width - 4, 13), SvTFit(key, c.Width - 8), true, SvCan(d))) SvResetTap(0, d, view: false);
+            var (label, asking, counting) = SvButton(lk, d, true);
+            string key = asking ? Lang.T("SURE?") : !counting && label == Lang.T(SvResetNames95[lk]) ? _svTLead[lk] : T.Up(label);
+            if (TKey(Ui.Id("wsvl", id), new RectangleF(c.X + 2, c.Y + 1, c.Width - 4, 13), SvTFit(key, c.Width - 8), true, SvCan(d))) SvLeadTap(lk, d, w);
             c = new RectangleF(c.X, c.Y + 16, c.Width, c.Height - 16);
             if (c.Height < 24) return;
         }
@@ -142,6 +149,7 @@ public sealed partial class WristPanel
     void TSlimeDetail(RectangleF win, PanelData d)
     {
         SvNow(d);
+        SvPlanNow(d);
         _svBodyDrawn = false;                  // (TSlimeBody sets it again)
         _p.Fill(win, T.BG);
         _p.Bevel(win, Painter.Edge.Window);
@@ -153,18 +161,21 @@ public sealed partial class WristPanel
         bool body = _svBody && n > 0 && guide == Guide.None;
         // [F1] TRACKERS / [F2] BODY at the right of the command's line (the command cut short where they leave it no room)
         float cmdW = c.Width;
+        bool drift = _svDrift && n > 0 && guide == Guide.None;
         if (n > 0)
         {
-            string k2 = SvTFit(Lang.T("[F2] BODY"), 90), k1 = SvTFit(Lang.T("[F1] TRACKERS"), 100);
-            float w2 = T.W(k2) + 8, w1 = T.W(k1) + 8;
-            if (TKey("wsvtab1", new RectangleF(c.Right - w2, c.Y - 3, w2, 13), k2, _svBody)) SvSetBody(true);
-            if (TKey("wsvtab0", new RectangleF(c.Right - w2 - 4 - w1, c.Y - 3, w1, 13), k1, !_svBody)) SvSetBody(false);
-            cmdW = c.Width - w2 - 4 - w1 - 6;
+            string k3 = SvTFit(Lang.T("[F3] DRIFT"), 90), k2 = SvTFit(Lang.T("[F2] BODY"), 90), k1 = SvTFit(Lang.T("[F1] TRACKERS"), 100);
+            float w3 = T.W(k3) + 8, w2 = T.W(k2) + 8, w1 = T.W(k1) + 8;
+            if (TKey("wsvtab2", new RectangleF(c.Right - w3, c.Y - 3, w3, 13), k3, _svDrift)) SvSetDrift(true);
+            if (TKey("wsvtab1", new RectangleF(c.Right - w3 - 4 - w2, c.Y - 3, w2, 13), k2, _svBody)) SvSetBody(true);
+            if (TKey("wsvtab0", new RectangleF(c.Right - w3 - 4 - w2 - 4 - w1, c.Y - 3, w1, 13), k1, !_svBody && !_svDrift)) SvSetBody(false);
+            cmdW = c.Width - w3 - 4 - w2 - 4 - w1 - 6;
         }
-        TPut(SvTFit(guide != Guide.None ? SvTGuideCmd(d, guide) : body ? "$ slimevr pose --live" : "$ slimevr status", cmdW), c.X, c.Y, T.MID);
+        TPut(SvTFit(guide != Guide.None ? SvTGuideCmd(d, guide) : body ? "$ slimevr pose --live" : drift ? "$ slimevr drift" : "$ slimevr status", cmdW), c.X, c.Y, T.MID);
         float y0 = c.Y + 13, keyY = c.Bottom - 22, promptY = keyY - 13;
         if (guide != Guide.None) TSvGuide(new RectangleF(c.X, y0, c.Width, promptY - 2 - y0), d, guide, gk);
         else if (body) { TSlimeBody(c, d); return; }
+        else if (drift) TSlimeDrift(new RectangleF(c.X, y0, c.Width, promptY - 2 - y0));
         else if (n == 0)
         {
             TPut(SvTFit(T.Up(Lang.T(_svMsg ?? "No trackers")), c.Width), c.X, y0 + 4, T.HOT);
@@ -229,11 +240,12 @@ public sealed partial class WristPanel
         bool counting = d.SlimeVr is { ResetState: 0 } s && s.ResetKind >= 0 && (s.ResetLeftMs / 1000.0 - (Clock.Now - s.ResetAt) > 0 || (s.ResetKind == 2 && SvStep(d)));
         if (SvArmed95() || counting) return SvTPrompt(SvStatus95(d)[0]);
         if (lie) return SvTPrompt(Lang.T(LieHint));
+        if (_svPlanShort && _svRows.Count > 0) return _svPlanT;          // (the charge plan: WristSlimeCharge.cs)
         return _svRows.Count > 0 && SvLast(d) is { } last ? SvTPrompt(last) : _svTPrompt;
     }
 
     // the guide's command line
-    string SvTGuideCmd(PanelData d, Guide g) => g == Guide.FullFirst ? "$ slimevr reset --full" : SvStep(d) ? "$ slimevr mount --step" : "$ slimevr mount --pose";
+    string SvTGuideCmd(PanelData d, Guide g) => g is Guide.FullFirst or Guide.PutOn ? "$ slimevr reset --full" : SvStep(d) ? "$ slimevr mount --step" : "$ slimevr mount --pose";
 
     // the stick figures of characters: standing straight, the step (an arrow ahead), the ski pose, on its toes
     static readonly string[][] SvTFigs =
@@ -264,6 +276,7 @@ public sealed partial class WristPanel
         if (frac >= 0 && lv != 2) { SvTBar(x, y + 2, Math.Min(20, (int)(w / 6) - 2), frac, false); y += 13; }
         if (note != null) TPut(SvTFit(T.Up(Lang.T(note)), w), x, y + 2, T.DIM);
         if (SvCanCancel(d, g) && TKey("wsvcancel", new RectangleF(G.Right - 66, G.Bottom - 14, 66, 13), Lang.T("[C] CANCEL"))) SvCancel();
+        if (g == Guide.PutOn && TKey("wsvlater", new RectangleF(G.Right - 66, G.Bottom - 14, 66, 13), Lang.T("[L] LATER"))) SvLater(d);
     }
 
     // The Body side on the tube: the figures (front, side) as thin lines, the legs in columns, the prompt, the groups' keys over the two
@@ -330,6 +343,42 @@ public sealed partial class WristPanel
             string line2 = asking ? Lang.T("SURE?") : counting ? T.Up(label) : hi ? _svTLieKey : null;
             if (TKey(SvBodyIds[k], new RectangleF(c.X + k * (kw + 4), keyY, kw, 22), SvTBodyKeys[k], asking || counting || hi, can, line2)) SvResetTap(k, d, _svGroup);
         }
+    }
+
+    // `slimevr drift` on the tube (WristSlimeDrift.cs): TRACKER, DRIFT ([######----] and the degrees), DEG/10M - bright from 10° or
+    // 5°/10 min, the one drifting most with a > before it and named on the line under them; nothing read: why and what to turn on. The
+    // stick scrolls the lines, as the status list's. (The font has no degree sign: the numbers alone, the heads say what they are.)
+    void TSlimeDrift(RectangleF r)
+    {
+        if (_svDrifts == 0)
+        {
+            TPut(SvTFit(T.Up(Lang.T(SvNoDrift)), r.Width), r.X, r.Y + 4, T.HOT);
+            TPut(SvTFit(Lang.T(SvNoDriftHint), r.Width), r.X, r.Y + 15, T.DIM);
+            return;
+        }
+        int n = _svRows.Count;
+        const int cells = 10;
+        float bx = r.X + MathF.Floor(r.Width * 0.3f), vx = bx + (cells + 2) * 6 + 4, rx = vx + 30;
+        TPut(T.Up(Lang.T("Tracker")), r.X, r.Y, T.DIM);
+        TPut(Lang.T("DRIFT"), bx, r.Y, T.DIM);
+        TPut(Lang.T("DEG/10M"), rx, r.Y, T.DIM);
+        float ly = r.Y + 12;
+        int rows = Math.Max(1, (int)((r.Bottom - 13 - ly) / 11)), maxTop = Math.Max(0, n - rows);
+        if (_ui.Wheel != 0 && maxTop > 0 && _ui.OverNow(r)) { _svTop -= Math.Sign(_ui.Wheel); _dirty = true; }
+        _svTop = Math.Clamp(_svTop, 0, maxTop);
+        for (int i = _svTop; i < Math.Min(n, _svTop + rows); i++)
+        {
+            var e = _svRows[i];
+            float y = ly + (i - _svTop) * 11;
+            bool has = e.On && e.HasDrift, hot = has && e.DLv != StatLevel.Ok, worst = i == _svWorst;
+            uint ink = !has ? T.DIM : hot ? T.HOT : T.INK;
+            if (worst) TPut(">", r.X, y, T.HOT);
+            TPut(SvTFit(e.NameUp, bx - r.X - 14), r.X + 8, y, worst ? T.HOT : e.On ? T.INK : T.DIM);
+            SvTBar(bx, y + 2, cells, has ? e.DriftFrac : -1, hot);
+            TPut(e.DriftT, vx, y, ink);
+            TPut(SvTFit(T.Up(e.RateT), r.Right - rx), rx, y, !has ? T.DIM : hot ? T.HOT : T.MID);
+        }
+        TPut(SvTFit(_svWorstT, r.Width), r.X, r.Bottom - 11, _svWorst >= 0 ? T.HOT : T.DIM);
     }
 
     // a prompt line of a text (the status line's words in capitals), made once

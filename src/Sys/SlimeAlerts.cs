@@ -209,6 +209,17 @@ public sealed class SlimeAlerts
         },
     };
 
+    public const string FullGlyph = "";            // Segoe's refresh: the widget's Full reset
+
+    // the trackers just put on (Sys/SlimePutOn.cs): the Full reset on a card - asking first, the second tap calls 'reset'; under it a
+    // tracker that would not last the session (shortOnes; null: the mounting reset after it)
+    public static Notification PutOnCard(Func<bool> reset, string shortOnes) => new()
+    {
+        Source = "SlimeVR", Title = Lang.T("Trackers on - a full reset first"),
+        Content = shortOnes != null ? Lang.F("Won't last the session: {0}", shortOnes) : Lang.T("Stand straight, look ahead - then the mounting reset"),
+        Glyph = FullGlyph, Timeout = 15, Volume = 0.5f, Action = "Full reset", Ask = "Reset?", Act = reset,
+    };
+
     // lying down: the Yaw reset on a card - its button asks first ("Reset?"), the second tap calls 'reset' (OrbitApp: SlimeVrLink.Reset)
     public static Notification YawCard(Func<bool> reset) => new()
     {

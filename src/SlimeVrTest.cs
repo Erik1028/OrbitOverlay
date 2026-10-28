@@ -44,7 +44,7 @@ static class SlimeVrViewTools
     // ---- the server's side, made with the link's own builder (FbObj): an update in either dialect, a reset's answer ----
 
     public readonly record struct FakeTracker(SlimeVrLink.Part Part, int Battery, int Rssi, int Ping, int Status, string Custom = null, float Volt = 3.9f,
-        int RuntimeMin = -1);
+        int RuntimeMin = -1, float Yaw = float.NaN);          // Yaw: Stay Aligned's correction, degrees (NaN: none sent)
 
     static readonly FakeTracker[] Six =
     {
@@ -108,6 +108,8 @@ static class SlimeVrViewTools
             if (t.Custom != null) info.Str(8, t.Custom);
             td = new FbObj().Obj(0, new FbObj().U8(0, id).U8(1, 0)).Obj(1, info).U8(2, t.Status);
         }
+        // Stay Aligned's table (13 in both; its locked flag: v22 1, v21 4) - a 0 correction left out, as FlatBuffers leaves a default out
+        if (!float.IsNaN(t.Yaw)) td.Obj(13, t.Yaw == 0 ? new FbObj().Bool(v22 ? 1 : 4, true) : new FbObj().F32(0, t.Yaw).Bool(v22 ? 1 : 4, true));
         return (v22 ? new FbObj().U16(0, id) : new FbObj().U8(0, id)).Obj(3, hs).Objs(4, td);      // (v21's id: the DeviceId struct, a uint8)
     }
 
@@ -856,12 +858,17 @@ static partial class Tools
         System.Globalization.CultureInfo.CurrentCulture = SnapCulture;
         SlimeVrViewTools.DataChecks(wrist, data, cfg, gpu, dir);
         SlimeBodyChecks(wrist, data, cfg, gpu, dir, true);           // the Body side, the guide, the forecast, the last reset (SlimeBodyTest.cs)
-        LayoutOpenStates["slimevr"] = (SlimeBodyTools.LayoutStates(), (w, d) =>
+        SlimeDriftTools.MathChecks();                                 // the Drift side's speed, the reader (SlimeDriftTest.cs)
+        SlimeDriftTools.ReaderChecks();
+        SlimeCareTools.PutOnChecks();                                 // the put-on helper, the charge plan (SlimeCareTest.cs)
+        SlimeCareTools.ChargeChecks();
+        LayoutOpenStates["slimevr"] = (SlimeLayoutStates(), (w, d) =>
         {
             w.SlimeSetBody(false);
             w.SlimeSetGroup(SlimeGroups.All);
             d.SlimeVr = SlimeVrViewTools.Fake();
             d.SlimePose = null;
+            SlimeCareTools.Unset(d);
         });
         foreach (var (style, tag) in new[] { ("modern", ""), ("classic", "_95"), ("xp", "_xp"), ("aero", "_aero"), ("mac", "_mac"), ("terminal", "_term"), (CyberHud.Id, "_cyber") })
         {
@@ -869,6 +876,8 @@ static partial class Tools
             Theme.Apply(cfg.Data.Appearance);
             SlimeVrViewTools.Run(wrist, data, cfg, gpu, dir, tag);
             SlimeBodyTools.Run(wrist, data, cfg, painter, gpu, dir, tag);
+            SlimeDriftTools.Run(wrist, data, cfg, gpu, dir, tag);
+            SlimeCareTools.Run(wrist, data, cfg, gpu, dir, tag);
             data.SlimeVr = SlimeVrViewTools.Fake();
             string f0 = cfg.Data.Wrist.Face;
             layout += LayoutCheckRun(wrist, data, cfg, painter, gpu, dir, tag.Length > 0 ? tag[1..] : "modern", onlyKind: "slimevr");
@@ -880,6 +889,8 @@ static partial class Tools
         Theme.Apply(cfg.Data.Appearance);
         SlimeVrViewTools.PreviewSheet(dir);
         SlimeBodyTools.PreviewSheet(dir);
+        SlimeDriftTools.PreviewSheet(dir);
+        SlimeCareTools.PreviewSheet(dir);
         SlimeAlertsTools.Checks(wrist, data, cfg, gpu, painter, dir);       // its alerts and lying down (SlimeAlertsTest.cs)
         System.Globalization.CultureInfo.CurrentCulture = culture;
         Log.Info($"layout slimevr: {layout} problem(s) in every style");

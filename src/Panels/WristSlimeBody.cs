@@ -19,6 +19,9 @@ namespace Orbit;
 // drawing and a line, then "Done"; a reset the server would not take yet (v22 ignores a mounting reset without a full one in the last
 // 2 minutes, a yaw reset without one since it started, without a word) asks for the full reset first ("Full reset first: stand straight,
 // look ahead", Full reset lit), then lights the waiting one. Nothing is sent by itself: every reset still takes its two taps.
+// The trackers just put on (Erik 10-26; Sys/SlimePutOn.cs): the guide says so - "Trackers on", stand straight, the full reset lit (who
+// would not last the session under it: the charge plan, WristSlimeCharge.cs) - then the mounting reset lit with its own guide, as after a
+// full reset asked for first; Later sends that put-on away (the face's strip too).
 // Modern: Track panels, round bones, the readings big in a column; Cyber: plates with ticks, cyan bones, HUD chips and segment meters;
 // the retro styles: a sunken well with the two figures in the style's ink, Twist and Reset group boxes with option buttons, a latched
 // Body button beside OK (the recap's Today); the Terminal: WristSlimeVr.Term.cs. Nothing allocated a frame: the degrees and the times
@@ -33,6 +36,7 @@ public sealed partial class WristPanel
     public int SlimeCancels { get; private set; }
 
     bool _svBody;                                // the opened view shows the Body side
+    bool _svDrift;                               // ... the Drift side (Erik 10-25; WristSlimeDrift.cs) - never both
     int _svGroup;                                // the trackers the Body side's resets are for (SlimeGroups)
     int _svArmGroup;                             // the group of the reset asking
     bool _svBodyDrawn;                           // the opened view's last draw showed the Body side (not the guide, not "No trackers")
@@ -42,10 +46,20 @@ public sealed partial class WristPanel
     // second and 20 redraws a second of a card that did not change)
     public bool SlimeBodyOn => _svBodyDrawn && _svBody && _open != null && !_closing && DetailIs("slimevr");
 
+    // the Body side on (or off: the Trackers side) - the Drift side off either way
     void SvSetBody(bool on)
     {
-        if (_svBody == on) return;
-        _svBody = on;
+        if (_svBody == on && !_svDrift) return;
+        (_svBody, _svDrift) = (on, false);
+        _svArmed = -1;
+        _dirty = true;
+    }
+
+    // the Drift side on (the Body side off) or off (the Trackers side)
+    void SvSetDrift(bool on)
+    {
+        if (_svDrift == on && !(on && _svBody)) return;
+        (_svDrift, _svBody) = (on, false);
         _svArmed = -1;
         _dirty = true;
     }
@@ -74,12 +88,18 @@ public sealed partial class WristPanel
 
     // ================= the guide =================
 
-    enum Guide { None, FullFirst, Ready, Running, Done, Failed, Manual, Blocked }
+    enum Guide { None, FullFirst, Ready, Running, Done, Failed, Manual, Blocked, PutOn }
     int _svFirst = -1;                           // the reset waiting for a full one (0 yaw, 2 mounting; -1: none)
     double _svFirstAt, _svNextBy, _svManualAt = -10, _svBlockedAt = -10;
     int _svNext = -1, _svBlocked;                // the reset lit after the full one (until _svNextBy); why mounting cannot (2, 3)
 
     void SvGuideReset() { _svFirst = _svNext = -1; _svManualAt = _svBlockedAt = -10; }
+
+    double _svLaterAt = -1;                      // the put-on Later sent away (its SlimePutOnAt; -1: none)
+    void SvLater(PanelData d) { _svLaterAt = d.SlimePutOnAt; _dirty = true; }
+
+    // the trackers just put on, not lying, not sent away: the step (none / the full reset / the mounting)
+    SlimePutOn.Step SvPutOn(PanelData d) => d.SlimeLying || (_svLaterAt >= 0 && d.SlimePutOnAt == _svLaterAt) ? SlimePutOn.Step.None : d.SlimePutOn;
 
     // what the guide shows now; kind: the reset it is about (the full-first step: the one waiting)
     Guide SvGuideNow(PanelData d, out int kind)
@@ -97,6 +117,10 @@ public sealed partial class WristPanel
         }
         if (now - _svManualAt < 4) return Guide.Manual;
         if (now - _svBlockedAt < 4) return Guide.Blocked;
+        // the trackers just put on: the full reset first, then the mounting reset lit
+        var put = SvPutOn(d);
+        if (put == SlimePutOn.Step.Full) { kind = 1; return Guide.PutOn; }
+        if (put == SlimePutOn.Step.Mount) return Guide.Ready;
         if (_svFirst >= 0)
         {
             // the full reset done after the tap: the waiting one next, lit for its 2 minutes (a yaw reset: 1 minute)
@@ -117,7 +141,7 @@ public sealed partial class WristPanel
     bool SvGuideLit(int k, PanelData d)
     {
         var g = SvGuideNow(d, out _);
-        return (g == Guide.FullFirst && k == 1) || (k == _svNext && Clock.Now < _svNextBy);
+        return (g is Guide.FullFirst or Guide.PutOn && k == 1) || (k == _svNext && Clock.Now < _svNextBy) || (k == 2 && SvPutOn(d) == SlimePutOn.Step.Mount);
     }
 
     // a first tap the server would not take now (in the opened view): mounting with v22's method manual or not set says so; mounting
@@ -139,7 +163,8 @@ public sealed partial class WristPanel
         GuidePose = "Ski pose: knees bent, lean forward, arms bent", GuideToes = "Stay up on your toes", GuideTapAgain = "Tap Mounting reset again to start",
         GuideFullThen = "Full reset twice, then the mounting reset", GuideNow = "Full reset done - now the mounting reset",
         GuideYawThen = "Full reset twice, then the yaw reset", GuideManual = "Mounting is manual in SlimeVR", GuideHead = "SlimeVR needs the headset's position",
-        GuideCancelled = "Cancelled", GuideFailed = "Mounting reset failed", GuideCount = "SlimeVR counts down";
+        GuideCancelled = "Cancelled", GuideFailed = "Mounting reset failed", GuideCount = "SlimeVR counts down", GuidePutOn = "Trackers on",
+        GuideThenMount = "Then the mounting reset";
     static readonly string[] GuidePhases =
     {
         "Waiting for your step", "Waiting for your step", "Recording", "Processing", "Done",
@@ -166,7 +191,15 @@ public sealed partial class WristPanel
                 if (s.ResetKind == 1 && s.ResetState == 0 && SvLeft(s) is var left and > 0) (big, frac) = (SvDigit(left), SvFrac(s));
                 return (GuideFullFirst, GuideStand, big, 0, kind == 0 ? GuideYawThen : GuideFullThen, frac);
             }
-            case Guide.Ready: return (mount, how, null, 0, SvArmed(2) ? GuideTapAgain : _svNext == 2 ? GuideNow : toes, -1);
+            case Guide.PutOn:
+            {
+                // as the full-first step, its countdown big; under it who would not last the session, else the mounting after it
+                string big = null;
+                float frac = -1;
+                if (s.ResetKind == 1 && s.ResetState == 0 && SvLeft(s) is var left and > 0) (big, frac) = (SvDigit(left), SvFrac(s));
+                return (GuidePutOn, GuideStand, big, 0, _svPlanNote ?? GuideThenMount, frac);
+            }
+            case Guide.Ready: return (mount, how, null, 0, SvArmed(2) ? GuideTapAgain : _svNext == 2 || SvPutOn(d) == SlimePutOn.Step.Mount ? GuideNow : toes, -1);
             case Guide.Running:
             {
                 if (step) return (mount, how, GuidePhases[Math.Clamp(s.ResetPhase, 0, 4)], s.ResetPhase == 4 ? 1 : 0, null, Math.Clamp(s.ResetPhase, 0, 4) / 4f);
@@ -194,7 +227,7 @@ public sealed partial class WristPanel
     static string SvDigit(double left) => SvDigits[Math.Clamp((int)Math.Ceiling(left), 0, 9)];
 
     // which drawing: 0 standing straight (the full reset), 1 the step, 2 the ski pose, 3 on its toes
-    int SvGuideFigure(PanelData d, Guide g) => g == Guide.FullFirst ? 0 : SvStep(d) ? 1 : d.SlimeVr?.MountFeet == true ? 3 : 2;
+    int SvGuideFigure(PanelData d, Guide g) => g is Guide.FullFirst or Guide.PutOn ? 0 : SvStep(d) ? 1 : d.SlimeVr?.MountFeet == true ? 3 : 2;
 
     // the reset to cancel (v22, a mounting reset running): Cancel
     bool SvCanCancel(PanelData d, Guide g) => g == Guide.Running && d.SlimeVr?.Dialect == SolarXr.Dialect.V22;
@@ -558,15 +591,18 @@ public sealed partial class WristPanel
         W = 3, WSel = 3.5f, WFaint = 2, Joints = 2, Dash = true, Labels = 2,
     };
 
-    // Trackers | Body, right-aligned to 'right' at y (modern; Cyber's Press cuts them): returns their left edge
+    // Trackers | Body | Drift, right-aligned to 'right' at y (modern; Cyber's Press cuts them): returns their left edge
     float SvTabs(float right, float y)
     {
+        float wd = MathF.Ceiling(_p.MeasureWidth(Lang.T("Drift"), 17, FontWeight.SemiBold) + 30);
         float wb = MathF.Ceiling(_p.MeasureWidth(Lang.T("Body"), 17, FontWeight.SemiBold) + 30);
         float wt = MathF.Ceiling(_p.MeasureWidth(Lang.T("Trackers"), 17, FontWeight.SemiBold) + 30);
-        var rb = new RectangleF(right - wb, y, wb, 40);
+        var rd = new RectangleF(right - wd, y, wd, 40);
+        var rb = new RectangleF(rd.X - 6 - wb, y, wb, 40);
         var rt = new RectangleF(rb.X - 6 - wt, y, wt, 40);
-        if (Press("wsvtab0", rt, null, "Trackers", !_svBody, true, 18)) SvSetBody(false);
+        if (Press("wsvtab0", rt, null, "Trackers", !_svBody && !_svDrift, true, 18)) SvSetBody(false);
         if (Press("wsvtab1", rb, null, "Body", _svBody, true, 18)) SvSetBody(true);
+        if (Press("wsvtab2", rd, null, "Drift", _svDrift, true, 18)) SvSetDrift(true);
         return rt.X;
     }
 
@@ -752,10 +788,11 @@ public sealed partial class WristPanel
                 else _p.Text(big, new RectangleF(x, G.Y + 92, w, 70), bc, 26, FontWeight.Bold, TextAlignment.Leading, ParagraphAlignment.Center, null, true);
             }
             if (frac >= 0 && lv != 1) Meter(new RectangleF(x, G.Y + 168, MathF.Min(w, 260), 6), frac, Bento.Accent, "wsvgm");
-            if (note != null) _p.Text(note, new RectangleF(x, G.Y + 176, w - (SvCanCancel(d, g) ? 150 : 0), 48), Sub, SmallText, FontWeight.SemiBold,
+            if (note != null) _p.Text(note, new RectangleF(x, G.Y + 176, w - (SvCanCancel(d, g) || g == Guide.PutOn ? 150 : 0), 48), Sub, SmallText, FontWeight.SemiBold,
                 TextAlignment.Leading, ParagraphAlignment.Near, null, true);
         }
         if (SvCanCancel(d, g) && Press("wsvcancel", new RectangleF(G.Right - 140, G.Bottom - 46, 140, 46), null, "Cancel", false, true, 18)) SvCancel();
+        if (g == Guide.PutOn && Press("wsvlater", new RectangleF(G.Right - 140, G.Bottom - 46, 140, 46), null, "Later", false, true, 18)) SvLater(d);
     }
 
     // ================= the retro styles (95, XP, 7, the Mac) =================
@@ -871,6 +908,7 @@ public sealed partial class WristPanel
         }
         bool cancel = SvCanCancel(d, g);
         if (cancel && _ui.Button95("wsvcancel", new RectangleF(G.Right - 75, G.Bottom - 23, 75, 23), "Cancel")) SvCancel();
+        if (g == Guide.PutOn && _ui.Button95("wsvlater", new RectangleF(G.Right - 75, G.Bottom - 23, 75, 23), "Later")) SvLater(d);
         if (frac >= 0 && lv != 2)
             _ui.Progress95(new RectangleF(x, G.Bottom - (cancel ? 18 : 14), w - (cancel ? 81 : 0), 12), frac, lv == 1 ? 0xFF008000 : Theme.W95Navy);
     }
@@ -904,8 +942,10 @@ public sealed partial class WristPanel
     public bool SlimeBodyShown => _svBody;
     public int SlimeGroup => _svGroup;
     public void SlimeSetBody(bool on) => SvSetBody(on);
+    public void SlimeSetDrift(bool on) => SvSetDrift(on);
+    public bool SlimeDriftShown => _svDrift;
     public void SlimeSetGroup(int g) => SvSetGroup(g);
-    public string SlimeGuide(PanelData d) { SvNow(d); var g = SvGuideNow(d, out int k); return g == Guide.None ? null : $"{g}: {SvGuideText(d, g, k).big ?? SvGuideText(d, g, k).line}"; }
+    public string SlimeGuide(PanelData d) { SvNow(d); SvPlanNow(d); var g = SvGuideNow(d, out int k); return g == Guide.None ? null : $"{g}: {SvGuideText(d, g, k).big ?? SvGuideText(d, g, k).line}"; }
     public string SlimeLastText(PanelData d) => SvLast(d);
     public string SlimeButton(PanelData d, int k) { SvNow(d); return SvButton(k, d, false).label; }
     public string SlimeLeftText(PanelData d, int i) { SvNow(d); return i < _svRows.Count ? _svRows[i].Left : null; }

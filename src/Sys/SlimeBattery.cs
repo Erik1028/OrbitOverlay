@@ -8,8 +8,9 @@ namespace Orbit;
 // so the link keeps the last 20 minutes of each board's percentage - a sample every 30 s, 40 of them - and fits a line through them.
 // Said only when it means something: 10 minutes of samples or more, 4 or more of them, 3 % gone or more, never charging in the window
 // (charging, or the number going up, starts it over), a steady fall (1 to 60 % an hour, the samples within 2 % of the line). The
-// percentage is a whole number and sags under load: a short or a noisy record says nothing. Pure: the time comes in (the tools feed
-// made-up hours of it).
+// percentage is a whole number and sags under load: a short or a noisy record says nothing. The line's fall is said too (Drain, % an
+// hour: the charge plan learns the trackers' usual drain from it - Sys/SlimeCharge.cs). Pure: the time comes in (the tools feed made-up
+// hours of it).
 public sealed class SlimeBattery
 {
     const int Ring = 40;
@@ -22,6 +23,7 @@ public sealed class SlimeBattery
         public int N, Head;                       // samples kept, where the next goes
         public int Last = -1;                     // the last percentage seen
         public int Left = -1;                     // minutes (rounded; -1: nothing to say)
+        public float Drain = float.NaN;           // % an hour (NaN: nothing to say)
     }
 
     readonly Dictionary<int, Board> _boards = new();
@@ -32,7 +34,7 @@ public sealed class SlimeBattery
         if (pct < 0) return;
         if (!_boards.TryGetValue(device, out var b)) _boards[device] = b = new Board();
         // charging, or up by 2 % or more (put on the charger and off again between two looks): a new record
-        if (charging || (b.Last >= 0 && pct >= b.Last + 2)) { b.N = 0; b.Head = 0; b.Left = -1; }
+        if (charging || (b.Last >= 0 && pct >= b.Last + 2)) { b.N = 0; b.Head = 0; b.Left = -1; b.Drain = float.NaN; }
         b.Last = pct;
         if (charging) return;
         int newest = (b.Head - 1 + Ring) % Ring;
@@ -41,16 +43,20 @@ public sealed class SlimeBattery
         b.P[b.Head] = pct;
         b.Head = (b.Head + 1) % Ring;
         b.N = Math.Min(Ring, b.N + 1);
-        b.Left = Fit(b, now);
+        b.Left = Fit(b, now, out b.Drain);
     }
 
     // minutes left (rounded), -1: nothing to say
     public int Left(int device) => _boards.TryGetValue(device, out var b) ? b.Left : -1;
 
+    // how fast it falls, % an hour (NaN: nothing to say - as Left)
+    public float Drain(int device) => _boards.TryGetValue(device, out var b) ? b.Drain : float.NaN;
+
     public void Clear() => _boards.Clear();
 
-    static int Fit(Board b, double now)
+    static int Fit(Board b, double now, out float drain)
     {
+        drain = float.NaN;
         // the samples in the window, oldest first
         int n = 0;
         double st = 0, sp = 0, stt = 0, stp = 0, t0 = double.NaN, first = 0, last = 0;
@@ -80,6 +86,7 @@ public sealed class SlimeBattery
             ss += e * e;
         }
         if (Math.Sqrt(ss / n) > 2) return -1;
+        drain = (float)-slope;
         return Round(last / -slope * 60);
     }
 

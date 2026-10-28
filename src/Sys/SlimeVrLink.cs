@@ -63,6 +63,10 @@ public sealed class SlimeVrLink : IDisposable
         public bool Imu, Hmd;
         public int ServerMin = -1;                         // the server's battery runtime estimate, minutes (-1: none sent)
         public int LeftMin = -1;                           // its battery's time left, minutes, rounded (-1: nothing to say; SlimeBattery)
+        // its drift (Erik 10-25): how far Stay Aligned has turned it back since the last reset, degrees (NaN: the server sent none), and
+        // how fast that moved, degrees per 10 minutes (NaN: not 2 minutes of it yet; SlimeDrift)
+        public float Yaw = float.NaN, Rate = float.NaN;
+        public float Drain = float.NaN;                    // its battery's fall, % an hour (NaN: not measured yet; SlimeBattery)
 
         public bool Charging => Voltage > 4.3f;            // (the GUI's rule: a charging tracker reads over 4.3 V)
         public bool Connected => Status is Ok or Busy or Error or Occluded;
@@ -70,7 +74,10 @@ public sealed class SlimeVrLink : IDisposable
         public bool Same(Tracker o) =>
             o != null && Device == o.Device && Num == o.Num && Part == o.Part && Battery == o.Battery && Rssi == o.Rssi && Ping == o.Ping &&
             Status == o.Status && Charging == o.Charging && CustomName == o.CustomName && DisplayName == o.DisplayName && DeviceName == o.DeviceName &&
-            LeftMin == o.LeftMin;
+            LeftMin == o.LeftMin && Half(Yaw) == Half(o.Yaw) && Half(Rate) == Half(o.Rate);
+
+        // (the drift in half degrees: a new snapshot - and the watch drawn again - only when that moves, not for every hundredth)
+        static int Half(float v) => float.IsNaN(v) ? int.MinValue : (int)MathF.Round(v * 2);
     }
 
     public sealed class Snapshot
@@ -111,6 +118,7 @@ public sealed class SlimeVrLink : IDisposable
     SlimePose _pose;
     int _version, _sent, _poseVersion, _starts;
     readonly SlimeBattery _battery = new();
+    readonly SlimeDrift _drift = new();
     // the link's thread's: this connection's guards and settings, the last reset done (Publish copies them)
     int _yawGuard = -1, _mountGuard = -1, _method = -1, _lastKind = -1;
     bool _feet;
@@ -181,7 +189,11 @@ public sealed class SlimeVrLink : IDisposable
         {
             (s.ResetKind, s.ResetState, s.ResetLeftMs, s.ResetAt) = (reset.Type, reset.State, reset.LeftMs, Clock.Now);
             (s.ResetParts, s.ResetPhase, s.ResetFailed) = (reset.Parts, reset.Phase, reset.Failed);
-            if (reset.State == 1) (_lastKind, _lastParts, _lastAt) = (reset.Type, reset.Parts, Clock.Now);
+            if (reset.State == 1)
+            {
+                (_lastKind, _lastParts, _lastAt) = (reset.Type, reset.Parts, Clock.Now);
+                _drift.Clear();                              // (a reset sets Stay Aligned's corrections back to 0: their speed starts over)
+            }
         }
         else
         {
@@ -195,7 +207,8 @@ public sealed class SlimeVrLink : IDisposable
         lock (_lock) _pub = s;
     }
 
-    // each tracker's time left: the server's estimate while it sends one (not charging), else the battery's fall (SlimeBattery)
+    // each tracker's time left: the server's estimate while it sends one (not charging), else the battery's fall (SlimeBattery); its
+    // drift's speed (SlimeDrift)
     void Forecast(List<Tracker> got)
     {
         double now = Clock.Now;
@@ -204,6 +217,9 @@ public sealed class SlimeVrLink : IDisposable
             var t = got[i];
             if (i == 0 || got[i - 1].Device != t.Device) _battery.Add(now, t.Device, t.Battery, t.Charging);
             t.LeftMin = t.Charging ? -1 : t.ServerMin > 0 ? SlimeBattery.Round(t.ServerMin) : _battery.Left(t.Device);
+            t.Drain = t.Charging ? float.NaN : _battery.Drain(t.Device);
+            _drift.Add(now, t.Device, t.Num, t.Yaw);
+            t.Rate = _drift.Rate(now, t.Device, t.Num);
         }
     }
 
@@ -358,6 +374,7 @@ public sealed class SlimeVrLink : IDisposable
             if (_pub.State != State.NotRunning)
             {
                 _battery.Clear();
+                _drift.Clear();
                 (_yawGuard, _mountGuard, _method, _feet) = (-1, -1, -1, false);
                 Publish(State.NotRunning, null, SolarXr.Dialect.Unknown);
             }
@@ -485,6 +502,8 @@ public static class SlimeGroups
 //    mounting_reset 1 (ResetAvailability) }; battery_runtime_estimate 12; RpcMessage ResetsSettingsRequest 23, ResetsSettingsResponse 24
 //    { reset_mounting_feet 0, arms_mounting_reset_mode 1, ..., mounting_method 5 }, CancelResetRequest 132; ResetStatusResponse's detail
 //    2: StepMountingDetail { status 0 }.
+//  Stay Aligned's corrections (Erik 10-25, the Drift side; from the two commits' schema files and the installed slimevr.jar): TrackerData
+//    stay_aligned 13 in both (StayAlignedTracker { yaw_correction_in_deg 0, ... }); TrackerDataMask stay_aligned - V21 12, V22 11.
 //  The first StartDataFeed asks only what both read alike (V22's server_guards_mask is V21's bone_mask, V22's bone_mask V21's
 //  synthetic_trackers_mask): the one in the server's words follows once its dialect is known. An update is told by what it holds (its
 //  devices, its bones, its guards), not by its index.
@@ -532,8 +551,9 @@ public static class SolarXr
     public static byte[] StartFeeds(Dialect d, int ms, int poseMs)
     {
         bool v22 = d == Dialect.V22;
+        // (the trackers' info, status and Stay Aligned - its drift corrections, Erik 10-25: TrackerDataMask's stay_aligned, v22 11, v21 12)
         var status = new FbObj().U16(0, ms).Obj(1, new FbObj()
-                .Obj(0, new FbObj().Bool(0, true).Bool(1, true))
+                .Obj(0, new FbObj().Bool(0, true).Bool(1, true).Bool(v22 ? 11 : 12, true))
                 .Bool(1, true))
             .Bool(v22 ? 3 : 5, true);
         var feeds = poseMs <= 0 ? new[] { status } : new[]
@@ -755,6 +775,12 @@ public static class SolarXr
                 ServerMin = runtime };
             if (d == Dialect.V22) t.Num = r.U16(td, 1);
             else if (r.Table(td, 0) is var tid and not 0) t.Num = r.U8(tid, 1);
+            // Stay Aligned (both dialects: TrackerData's 13, StayAlignedTracker's yaw_correction_in_deg 0 - left out when it is 0)
+            if (r.Table(td, 13) is var sa and not 0)
+            {
+                float y = r.F32(sa, 0);
+                t.Yaw = float.IsFinite(y) && MathF.Abs(y) < 3600 ? y : float.NaN;
+            }
             int info = r.Table(td, s.Info);
             if (info != 0)
             {

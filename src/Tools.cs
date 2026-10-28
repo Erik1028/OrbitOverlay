@@ -154,6 +154,8 @@ static partial class Tools
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimevr") return SlimeVrOnly(wrist, data, cfg, painter, gpu, dir);    // SlimeVR's widget and link (SlimeVrTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimealerts") return SlimeAlertsTools.Only(wrist, data, cfg, painter, gpu, dir);     // its alerts, lying down (SlimeAlertsTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimebody") return SlimeBodyOnly(wrist, data, cfg, painter, gpu, dir);     // its Body side and guide (SlimeBodyTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimedrift") return SlimeDriftOnly(wrist, data, cfg, painter, gpu, dir);   // its Drift side (SlimeDriftTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimecare") return SlimeCareOnly(wrist, data, cfg, painter, gpu, dir);     // its put-on helper, charge plan (SlimeCareTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "backdrops") return BackdropsOnly(cfg, painter, gpu, dir);    // theater's backdrops (ToolsBackdrops.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "citylife") return CityLifeOnly(cfg, painter, gpu, dir);     // Cyber's night city alive (CityLifeTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "ambilight") return AmbilightOnly(cfg, painter, gpu, dir);     // theater's glow (AmbilightTest.cs)

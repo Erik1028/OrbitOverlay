@@ -184,6 +184,11 @@ public sealed class SlimeVrConfig
     // true / false = switched in the settings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Alerts { get; set; }
+    // the charge plan's learned numbers (Sys/SlimeCharge.cs): a usual session, minutes; the trackers' usual drain, % an hour (null: not yet)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? UsualSessionMin { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float? UsualDrainPctH { get; set; }
 }
 
 // The VRChat chatbox as a status line (Sys/StatusLine.cs)
