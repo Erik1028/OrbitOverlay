@@ -139,7 +139,7 @@ public sealed class Alerts
 
     // ---- the cards' icons (NotificationListener.IconSize square, premultiplied BGRA), drawn once ----
 
-    static uint[] _battery, _fps, _hot;
+    static uint[] _battery, _fps, _hot, _net, _fbt;
     const uint Red = 0xFFFF5A5A, Grey = 0xFF8A90A6, Dark = 0xFF1D2132;
 
     static uint[] Canvas()
@@ -195,6 +195,33 @@ public sealed class Alerts
             Fill(px, 18 + i * 10.5f, 70 - h[i], 18 + i * 10.5f + 7, 70, i == h.Length - 1 ? Red : Grey, 2);
         Fill(px, 16, 73, 80, 75, Grey);
         return _fps = px;
+    }
+
+    // the Internet widget's cards (OrbitApp.Net.cs): a phone's signal bars, the two tall ones gone red
+    public static uint[] NetIcon()
+    {
+        if (_net != null) return _net;
+        var px = Canvas();
+        for (int i = 0; i < 4; i++)
+        {
+            float x = 22 + i * 14, top = 66 - 12 * (i + 1);
+            Fill(px, x, top, x + 10, 72, i >= 2 ? Red : Grey, 3);
+        }
+        return _net = px;
+    }
+
+    // the FBTcal widget's card (OrbitApp.Fbt.cs): a figure lying down, the red dot of a warning over it
+    public static uint[] FbtIcon()
+    {
+        if (_fbt != null) return _fbt;
+        var px = Canvas();
+        Fill(px, 14, 52, 28, 66, Grey, 7);                  // the head
+        Fill(px, 30, 55, 56, 63, Grey, 4);                  // the body
+        Fill(px, 56, 54, 82, 59, Grey, 2.5f);               // the legs
+        Fill(px, 56, 60, 82, 65, Grey, 2.5f);
+        Fill(px, 12, 70, 84, 73, Grey, 1.5f);               // the bed
+        Fill(px, 60, 18, 80, 38, Red, 10);                  // the warning
+        return _fbt = px;
     }
 
     // a thermometer, its red column up to the top

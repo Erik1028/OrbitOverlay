@@ -123,6 +123,8 @@ static partial class Tools
         data.Memories = OnThisDayTempsTools.Memories(); // made-up photos of this day in earlier years, made-up temperatures (OnThisDayTempsTest.cs)
         data.Temps = OnThisDayTempsTools.Temps();
         data.SlimeVr = SlimeVrViewTools.Fake();         // made-up trackers: never SlimeVR's server (SlimeVrTest.cs)
+        data.Net = NetViewTools.Fake();                 // a made-up evening's internet: nothing pinged (NetTest.cs)
+        data.Fbt = FbtViewTools.Fake();                 // a made-up FBTcal, ready, two calibrations: nothing of FBTcal's read (FbtTest.cs)
         var frng = new Random(3);
         for (int i = 0; i < VrStats.FrameHistory; i++)
         {
@@ -156,6 +158,8 @@ static partial class Tools
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimebody") return SlimeBodyOnly(wrist, data, cfg, painter, gpu, dir);     // its Body side and guide (SlimeBodyTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimedrift") return SlimeDriftOnly(wrist, data, cfg, painter, gpu, dir);   // its Drift side (SlimeDriftTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimecare") return SlimeCareOnly(wrist, data, cfg, painter, gpu, dir);     // its put-on helper, charge plan (SlimeCareTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "net") return NetViewTools.Only(wrist, data, cfg, painter, gpu, dir);     // the Internet widget (NetTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "fbtcal") return FbtViewTools.Only(wrist, data, cfg, painter, gpu, dir);  // the FBTcal widget (FbtTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "backdrops") return BackdropsOnly(cfg, painter, gpu, dir);    // theater's backdrops (ToolsBackdrops.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "citylife") return CityLifeOnly(cfg, painter, gpu, dir);     // Cyber's night city alive (CityLifeTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "ambilight") return AmbilightOnly(cfg, painter, gpu, dir);     // theater's glow (AmbilightTest.cs)
@@ -647,6 +651,10 @@ static partial class Tools
             OnThisDayTempsTools.Run(wrist, data, cfg, gpu, dir, tag);         // both widgets and opened, on made-up photos and readings
             if (tag == "") SlimeVrViewTools.DataChecks(wrist, data, cfg, gpu, dir);     // the SolarXR link on a made-up server of the tool's own (never SlimeVR's)
             SlimeVrViewTools.Run(wrist, data, cfg, gpu, dir, tag);            // the SlimeVR widget and opened, on made-up trackers
+            if (tag == "") NetViewTools.DataChecks(dir);                       // the stalls, VRChat's drop, the cards, internet.json (in the snapshot's folder)
+            NetViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the Internet widget and opened, on made-up reports
+            if (tag == "") FbtViewTools.DataChecks(dir);                       // VRChat's calibrations and FBTcal's holds, its IK lines, the probe on a memory of its own
+            FbtViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the FBTcal widget and opened, on made-up reports
             // gallery 0's media widget (cells 0-2, row 2): a tap on its card, away from its button
             wcfg.Widgets = Gallery(0);
             wrist.Settle();
@@ -849,6 +857,8 @@ static partial class Tools
         FolderViewTools.EditorChecks(view, ui, surf, ptr, painter, gpu, cfg, wrist, data, dir);     // into a folder and out of it in the editor
         SocialViewTools.Sheets(dir);                       // social_preview.png: every style's friends and recap side by side
         OnThisDayTempsTools.PreviewSheet(dir);             // onthisday_temps_preview.png: both widgets in every style
+        NetViewTools.PreviewSheet(dir);                    // net_preview.png: the Internet widget in every style
+        FbtViewTools.PreviewSheet(dir);                    // fbt_preview.png: the FBTcal widget in every style
         WeatherViewTools.SettingsChecks(view, ui, surf, ptr, painter, gpu, cfg, wrist, data, dir);     // its place and units in the settings
         ExtrasRun(wrist, kb, view, panelView, ui, surf, ptr, painter, gpu, cfg, data, host, dir);     // 1.14: alerts, B / Y twice, per game, share (ToolsExtras.cs)
         OverlapRun(wrist, kb, view, ui, surf, ptr, painter, cfg, data, gpu, dir);       // controls crossing each other, every tab in every style (ToolsOverlap.cs)

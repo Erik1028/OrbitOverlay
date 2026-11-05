@@ -696,6 +696,8 @@ public sealed partial class WristPanel
             case "temps": TempsOrbit(r, w, d, id); break;           // (WristTemps.cs; Cyber through the same helpers)
             case "avatar": AvatarOrbit(r, w, d, id); break;         // the avatar's toggles (WristAvatar.cs; Cyber through the same helpers)
             case "slimevr": SlimeOrbit(r, w, d, id); break;         // SlimeVR's trackers (WristSlimeVr.cs; Cyber its own: WristCyber)
+            case "net": NetOrbit(r, w, d, id); break;               // the internet (WristNet.cs; Cyber through the same helpers)
+            case "fbtcal": FbtOrbit(r, w, d, id); break;            // FBTcal (WristFbt.cs; Cyber through the same helpers)
             case "perf":
                 // four small readings side by side, each with its own caption
                 float qw = r.Width / 4;
@@ -2479,6 +2481,8 @@ public sealed partial class WristPanel
                 case "temps": Temps95(c, d, w); break;
                 case "avatar": Avatar95(r, c, w, d, id); break;          // (WristAvatar95.cs)
                 case "slimevr": Slime95(c, w, d, id: id); break;         // (WristSlimeVr.cs)
+                case "net": Net95(c, d, w); break;                       // (WristNet.cs)
+                case "fbtcal": Fbt95(c, d, w); break;                    // (WristFbt.cs)
                 case "perf": Status95(d, new RectangleF(c.X, MathF.Floor(c.Y + (c.Height - 24) / 2), c.Width, 24)); break;
                 case "session":
                     string sv = SessionText(d);

@@ -8,7 +8,7 @@ namespace Orbit;
 // whole-pixel sizes, never smoothed.
 public static class W95Icons
 {
-    public enum Id { Orbit, Clock, Moon, Gear, Center, Info32, Computer, ComputerOff, Folder, Note, RadioOff, RadioOn, Window, Layouts, Keyboard, Palette, Delete, Download, Dock, People, Chat, Theater, Mine, Flag, Hourglass, Camera }
+    public enum Id { Orbit, Clock, Moon, Gear, Center, Info32, Computer, ComputerOff, Folder, Note, RadioOff, RadioOn, Window, Layouts, Keyboard, Palette, Delete, Download, Dock, People, Chat, Theater, Mine, Flag, Hourglass, Camera, Network }
 
     // k black  w white  s silver  g grey  n navy  b blue  t teal  c cyan  r red  m maroon
     // y yellow o olive  e green   l lime  p purple f fuchsia   . transparent
@@ -484,6 +484,25 @@ public static class W95Icons
             ".kggggkkkkkgggk.",
             ".kkkkkkkkkkkkkk.",
             "................",
+            "................",
+        },
+        Id.Network => new[]                 // the Internet widget: Network Neighborhood's three computers on their cable
+        {
+            ".....kkkkkk.....",
+            ".....kctttk.....",
+            ".....kttttk.....",
+            ".....kkkkkk.....",
+            "......kssk......",
+            ".....kkkkkk.....",
+            ".......k........",
+            "...kkkkkkkkkk...",
+            "...k........k...",
+            "kkkkkk....kkkkkk",
+            "kctttk....kctttk",
+            "kttttk....kttttk",
+            "kkkkkk....kkkkkk",
+            ".kssk......kssk.",
+            "kkkkkk....kkkkkk",
             "................",
         },
         Id.Mine => MineArt.Mine16,          // Minesweeper's own pictures (Mines.cs)

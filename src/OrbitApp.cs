@@ -151,6 +151,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _wrist.OnDeletePhoto = DeletePhoto;                  // the photo view's Delete, after its second tap: into the Recycle Bin (OrbitApp.Photos.cs)
         _wrist.OnSendNewest = SendNewestPhoto;               // ... its Send: VR Gallery sends its newest photo to Discord (OrbitApp.Photos.cs)
         _wrist.OnWantHi = WantHiPhoto;                       // ... its zoom: the photo read sharp (OrbitApp.Photos.cs)
+        _wrist.OnFbtOpen = OpenFbt;                     // the FBTcal widget's button: its SteamVR tab, or start it (OrbitApp.Fbt.cs)
+        _wrist.OnFbtCommand = FbtCommand;               // FBTcal 1.2+'s own buttons: capture, test, cancel, save, discard (OrbitApp.Fbt.cs)
         _wrist.OnSlimeReset = k => _slime.Reset((SlimeVrLink.ResetKind)k);     // SlimeVR's resets, after their second tap (OrbitApp.SlimeVr.cs)
         _wrist.OnSlimeResetParts = (k, g) => _slime.Reset((SlimeVrLink.ResetKind)k, SlimeGroups.Mask(g));    // ... of some trackers (the Body side)
         _wrist.OnSlimeCancel = () => _slime.CancelReset();
@@ -855,6 +857,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         UpdateAlbum(now);                   // every photo, while the photo view's gallery is open (OrbitApp.Photos.cs)
         Spikes.Piece("app: on this day", ap); ap = System.Diagnostics.Stopwatch.GetTimestamp();
         UpdateTemps(now);                   // the temperatures widget / the hot alert's sensors (OrbitApp.Temps.cs)
+        UpdateNet(now);                     // the Internet widget's pings, its cards (OrbitApp.Net.cs)
+        UpdateFbt(now);                     // the FBTcal widget: FBTcal's state, VRChat's calibrations (OrbitApp.Fbt.cs)
         Spikes.Piece("app: temperatures", ap); ap = System.Diagnostics.Stopwatch.GetTimestamp();
         UpdateAvatar(now);                  // the VRChat avatar's toggles (OrbitApp.Avatar.cs)
         Spikes.Piece("app: avatar", ap); ap = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2478,7 +2482,11 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
             if (C.Room.Enabled) _data.Room = _roomSnap;
         }
         while (_room.Events.TryDequeue(out var ev))
+        {
+            if (ev.Kind == RoomWatcher.Kind.Dropped) { _net.Kicked(); continue; }      // (the Internet widget's: OrbitApp.Net.cs)
+            if (ev.Kind is RoomWatcher.Kind.CalStart or RoomWatcher.Kind.CalDone) { _fbt.Vrc(ev.Kind == RoomWatcher.Kind.CalStart); continue; }     // (the FBTcal widget's)
             if (C.Room.Enabled) RoomEventCard(ev);
+        }
         if (_buzzAgainAt > 0 && now >= _buzzAgainAt)
         {
             _buzzAgainAt = -1;
@@ -2623,6 +2631,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _memories.Dispose();
         _album.Dispose();
         _temps.Dispose();
+        _net.Dispose();
+        _fbt.Dispose();
         _slime.Dispose();
         _weather.Dispose();
         _lumos.Dispose();

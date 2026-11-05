@@ -36,8 +36,13 @@ public sealed class RoomWatcher : IDisposable
         public List<Person> Gone = new();            // left this instance, newest first (at most 12)
     }
 
-    public enum Kind { Arrived, Joined, Left }
-    public readonly record struct RoomEvent(Kind Kind, Person[] People, string World);
+    // Dropped: VRChat lost its connection (OnDisconnected for any reason but its own - starting, quitting: DisconnectByClientLogic), one a
+    // minute (ClientTimeout comes with its reconnect's DisconnectByServerReasonUnknown); Why: VRChat's word for it. The Internet widget's
+    // (Sys/NetWatch.cs), no card of the room's.
+    // CalStart / CalDone: VRChat's full-body calibration began ("Preparing for calibration") / took the trackers ("Calibrating trackers",
+    // "Applying calibration to avatar" - the latter also on every avatar load), from its IK debug log; the FBTcal widget's (Sys/FbtWatch.cs)
+    public enum Kind { Arrived, Joined, Left, Dropped, CalStart, CalDone }
+    public readonly record struct RoomEvent(Kind Kind, Person[] People, string World, string Why = null);
     public readonly ConcurrentQueue<RoomEvent> Events = new();
 
     public string LogDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "VRChat", "VRChat");
@@ -54,7 +59,7 @@ public sealed class RoomWatcher : IDisposable
     string _world = "", _me = "", _myName = "";
     DateTime _since;
     bool _inRoom, _leavingRoom, _arriving, _anyJoin, _logFound;
-    double _arriveStart, _lastJoin;
+    double _arriveStart, _lastJoin, _lastDrop = double.NegativeInfinity;
     HashSet<string> _friends = new();
     bool _vrcx;
     int _version;
@@ -210,11 +215,31 @@ public sealed class RoomWatcher : IDisposable
                 bool skip = _overlong;
                 _lineLen = 0;
                 _overlong = false;
-                if (skip || (span.IndexOf("[Behaviour] ", StringComparison.Ordinal) < 0 && span.IndexOf("VRCApplication: ", StringComparison.Ordinal) < 0)) continue;
+                if (skip || IkLine(span, live)) continue;
+                if (span.IndexOf("[Behaviour] ", StringComparison.Ordinal) < 0 && span.IndexOf("VRCApplication: ", StringComparison.Ordinal) < 0) continue;
                 any |= Line(new string(span), live, now);
             }
         }
         return any;
+    }
+
+    // --snapshot: a line of VRChat's log as if just written (the drop's checks, NetTest.cs; the calibration's, FbtTest.cs)
+    internal bool LineForTest(string line, double now) => !IkLine(line, true) && Line(line, true, now);
+
+    // VRChat's IK debug log (--enable-ik-debug-logging; nearly every line of its log with it on - "Setting controller ...") read on the
+    // line's own buffer, never made a string: true = such a line (the calibration's two become events, live only)
+    //   2026.10.28 21:57:47 Debug      -  [VRCTrackingManager] [IK Debug Log] Preparing for calibration...
+    bool IkLine(ReadOnlySpan<char> span, bool live)
+    {
+        int ik = span.IndexOf("[IK Debug Log] ", StringComparison.Ordinal);
+        if (ik < 0 || ik > 100) return false;
+        if (!live) return true;
+        var m = span[(ik + 15)..];
+        if (m.StartsWith("Preparing for calibration", StringComparison.Ordinal))
+            Events.Enqueue(new RoomEvent(Kind.CalStart, Array.Empty<Person>(), _world));
+        else if (m.StartsWith("Calibrating trackers", StringComparison.Ordinal) || m.StartsWith("Applying calibration to avatar", StringComparison.Ordinal))
+            Events.Enqueue(new RoomEvent(Kind.CalDone, Array.Empty<Person>(), _world));
+        return true;
     }
 
     // 2026.10.13 16:23:29 Debug      -  [Behaviour] OnPlayerJoined Name (usr_...)
@@ -254,6 +279,14 @@ public sealed class RoomWatcher : IDisposable
             _here.Clear();
             _arriving = false;
             return true;
+        }
+        if (m.StartsWith("OnDisconnected: ", StringComparison.Ordinal))
+        {
+            string why = m[16..].Trim();
+            if (!live || why == "DisconnectByClientLogic" || now - _lastDrop < 60) return false;
+            _lastDrop = now;
+            Events.Enqueue(new RoomEvent(Kind.Dropped, Array.Empty<Person>(), _world, why));
+            return false;
         }
         if (m.StartsWith("OnPlayerJoined ", StringComparison.Ordinal))
         {

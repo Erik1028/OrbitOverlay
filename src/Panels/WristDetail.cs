@@ -48,6 +48,8 @@ public sealed partial class WristPanel
         "temps" => "temps",
         "avatar" => "avatar",
         "slimevr" => "slimevr",
+        "net" => "net",
+        "fbtcal" => "fbtcal",
         _ => null,
     };
 
@@ -209,6 +211,8 @@ public sealed partial class WristPanel
             case "temps": TempsDetail(c, d); break;
             case "avatar": AvatarDetail(E, d); break;         // every button of the avatar (WristAvatar.cs)
             case "slimevr": SlimeDetail(E, d); break;         // the trackers and SlimeVR's resets (WristSlimeVr.cs)
+            case "net": NetDetail(c, d); break;               // the internet's last 10 minutes and the day's stalls (WristNet.cs)
+            case "fbtcal": FbtDetail(c, d); break;            // FBTcal: what it means, the pose, the day's calibrations (WristFbt.cs)
             case "mixtape": MixtapeDetail(E, d); break;       // the whole player (WristMixtape.cs)
         }
         _ui.Inert = inert;
@@ -652,6 +656,8 @@ public sealed partial class WristPanel
             case "temps": Temps95Detail(c, d); break;
             case "avatar": Avatar95Detail(c, d); break;       // (WristAvatar95.cs)
             case "slimevr": Slime95Detail(c, d); break;       // (WristSlimeVr.cs)
+            case "net": Net95Detail(c, d); break;             // (WristNet.cs)
+            case "fbtcal": Fbt95Detail(c, d); break;          // (WristFbt.cs)
             case "mixtape": Mixtape95Detail(c); break;
         }
     }

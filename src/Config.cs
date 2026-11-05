@@ -404,6 +404,10 @@ public sealed class Config
     public FocusConfig Focus { get; set; }             // Desktops > Focus the monitor you look at (null = off)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SlimeVrConfig SlimeVr { get; set; }         // VRChat > SlimeVR alerts (null = never switched: on with a SlimeVR widget)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NetConfig Net { get; set; }                 // the Internet widget's cards, switched in its opened view (null = never switched: on)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FbtConfig Fbt { get; set; }                 // the FBTcal widget's card, switched in its opened view (null = never switched: on)
 
     public static List<LayoutProfile> DefaultLayouts() => new()
     {
