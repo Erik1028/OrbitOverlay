@@ -87,6 +87,7 @@ static class GazeFocusTools
             Vr.EyesValid = EyeYaw.HasValue;                                    // (OrbitApp's part: VrSession.Gaze from the eyes or the head)
             Vr.Gaze = EyeYaw is { } ey ? MathUtil.Forward(Head(ey, Pitch)) : MathUtil.Forward(Vr.Hmd);
             Vr.GazeOrigin = Vr.Hmd.Translation;
+            Vr.EyeRay = Vr.Gaze;                                                // (the eyes' last reading: gaze focus goes by it)
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             Focus.Update(Vr, T, Dt, Cfg, Theater, Hold, Laser, null);
             Ticks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
@@ -553,12 +554,21 @@ static class GazeFocusTools
             {
                 var er = new Rig(gpu, dir, 3);
                 er.Run(0.5);
-                er.EyeYaw = 30; er.Run(0.3);                      // the head ahead, the eyes on the right monitor
+                er.EyeYaw = 30; er.Run(0.15);                     // the head ahead, the eyes on the right monitor
+                bool eyesFast = er.FocusName == "Right";          // (Erik 11-04 "nagyon lassan": 0.1 s on it now, was 0.2)
+                er.Run(0.15);
                 bool eyesTake = er.FocusName == "Right";
                 er.EyeYaw = 0; er.Run(0.6);
                 bool eyesBack = er.FocusName == "Middle";
                 er.EyeYaw = 30; er.Run(0.06);
                 bool eyeGlance = er.FocusName == "Middle";
+                // the eyes on it, off it a moment and back (a tremble across its line, a blink) every 0.05 s: the dwell goes on (EyeSlack) -
+                // before, each moment off started its 0.2 s over and it never came
+                er.EyeYaw = 0; er.Run(0.6);
+                for (int i = 0; i < 3; i++) { er.EyeYaw = i % 2 == 0 ? 30 : 0; er.Run(0.05); }     // (on, off, on: ends on it)
+                bool trembleTakes = er.FocusName == "Right";
+                er.EyeYaw = 0; er.Run(0.6);
+                bool trembleBack = er.FocusName == "Middle";
                 er.EyeYaw = null; er.Run(0.6);                    // the eyes lost: the head (ahead) counts again
                 bool headAgain = er.FocusName == "Middle";
                 er.Cfg.Laser = false; er.Laser = er["Right"]; er.Run(0.5);     // Laser too off: a laser on the right one does nothing
@@ -588,13 +598,14 @@ static class GazeFocusTools
                 for (int i = 0; i < 90; i++) { tt += 1 / 90.0; a = DesktopPanel.LookDim(a, ref seen, false, tt, 1 / 90f); }    // 1 s away
                 float dimmed = a;
                 for (int i = 0; i < 14; i++) { tt += 1 / 90.0; a = DesktopPanel.LookDim(a, ref seen, true, tt, 1 / 90f); }     // 0.15 s back
-                Want($"focus eyes: the eyes on the right one (the head ahead) take it {eyesTake} (want True), back on the middle {eyesBack} (want True), " +
-                     $"a 0.06 s glance keeps it {eyeGlance} (want True), the eyes lost - the head again {headAgain} (want True); Laser too off: the laser ignored {laserOff} (want True), on: it focuses " +
+                Want($"focus eyes: the eyes on the right one (the head ahead) take it within 0.15 s {eyesFast} (want True), {eyesTake} (want True), back on the middle {eyesBack} (want True), " +
+                     $"a 0.06 s glance keeps it {eyeGlance} (want True), on and off it every 0.05 s it is taken {trembleTakes} and given back {trembleBack} (want True, True), " +
+                     $"the eyes lost - the head again {headAgain} (want True); Laser too off: the laser ignored {laserOff} (want True), on: it focuses " +
                      $"{laserOn} (want True); smart capture by the eyes: " +
                      $"the middle looked at {fpsLooked:0} fps, the eyes 100 deg away {fpsAway:0} fps (want the full rate / 4); the gaze ray on it {eLooked} " +
                      $"(want True), off it {notLooked} (want True); the dim: 0.3 s away {held03:0.00} (want 1.00: a glance), 3 s on and off its edge dimmed {flicker} (want False), 1 s away {dimmed:0.00} " +
                      $"(want {DesktopPanel.DimTo:0.00}), 0.15 s back {a:0.00} (want 0.99 or more)",
-                    eyesTake && eyesBack && eyeGlance && headAgain && laserOff && laserOn && fpsLooked >= 60 && fpsAway <= 4 && eLooked && notLooked &&
+                    eyesFast && eyesTake && eyesBack && eyeGlance && trembleTakes && trembleBack && headAgain && laserOff && laserOn && fpsLooked >= 60 && fpsAway <= 4 && eLooked && notLooked &&
                     held03 == 1 && !flicker && MathF.Abs(dimmed - DesktopPanel.DimTo) < 0.01f && a > 0.99f);
             }
 

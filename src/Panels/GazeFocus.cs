@@ -51,8 +51,11 @@ public sealed class GazeFocus
     public const float GrabEaseTime = 0.35f;                     // a hand takes a monitor: the row back to its saved sizes, unhurried (it moves under the hand)
     public const float Lead = 0.1f, MaxLead = 10 * MathF.PI / 180;     // the look: where the head's turn takes it in 0.1 s, at most 10 deg ahead
     // with eye tracking: the eyes flick to a neighbour far more easily than a head turns - a glance to read something must not reshuffle
-    // the row: 10 % in and 0.2 s on it
-    public const float EyeDwell = 0.2f, EyeEdge = 0.10f;
+    // the row. Erik 11-04: "az eye trackingre az ablakok nagyon lassan reagálnak" - Virtual Desktop's readings come ~120 ms late, the
+    // smoothed look reached the neighbour ~0.1 s after the eyes, then 10 % in and 0.2 s on it, and a tremble across that 10 % line started
+    // the 0.2 s over: now the eyes' own last reading (VrSession.EyeRay, unsmoothed - the dwell is the filter), 6 % in, 0.1 s on it, and a
+    // moment off it (EyeSlack: a tremble at the line, a blink) does not start the dwell over
+    public const float EyeDwell = 0.1f, EyeEdge = 0.06f, EyeSlack = 0.1f;
     public const float OthersMin = 0.4f, OthersMax = 0.75f, OthersDefault = 0.55f;
 
     sealed class Member
@@ -88,6 +91,9 @@ public sealed class GazeFocus
         public bool Settled;                          // drawn = the target: nothing to compute
         public int Looked = -1, Pointed = -1;         // the neighbour the look is clearly inside / a laser is on, since when
         public double LookSince, PointSince;
+        public double LookOkAt;                       // the look last inside it (the eyes: a moment off it keeps the dwell - EyeSlack)
+        public int Seen = -1;                         // the neighbour the look is on at all (its edge band too), since when - the log's wait
+        public double SeenSince, SeenAt;
     }
 
     readonly List<DesktopPanel> _panels;
@@ -125,6 +131,7 @@ public sealed class GazeFocus
         bool grab = false;
         foreach (var p in _panels) if (p.Grabbing) { grab = true; break; }
         LookAhead(vr, dt);
+        Stats(now);
         for (int i = _rows.Count - 1; i >= 0; i--)
         {
             var row = _rows[i];
@@ -434,7 +441,9 @@ public sealed class GazeFocus
     void LookAhead(VrSession vr, float dt)
     {
         if (!vr.HmdValid) { _prevOk = false; return; }
-        if (vr.EyesValid) { _lookDir = vr.Gaze; _prevOk = false; return; }       // the eyes: where you look already (Sys/EyeGaze.cs)
+        // the eyes: where you look already - their last reading as it came (the smoothed look trails a jump of the eyes by ~0.1 s; the dwell
+        // is the filter here: Sys/EyeGaze.cs)
+        if (vr.EyesValid) { _lookDir = vr.EyeRay; _prevOk = false; return; }
         var f = MathUtil.Forward(vr.Hmd);
         if (_prevOk && dt > 1e-4f) _turn = Vector3.Lerp(_turn, (f - _prevFwd) / dt, 0.35f);
         else _turn = Vector3.Zero;
@@ -465,15 +474,29 @@ public sealed class GazeFocus
                 }
             }
         }
-        if (hit < 0 || hit == row.Focused) row.Looked = -1;              // the focused one, or nothing: the focus stays
-        else
+        // the focused one, or nothing: the focus stays. Inside a neighbour - past 5 % of its drawn width from the edge on the focused one's
+        // side (Edge; the eyes 6 %) - for the dwell: that one. The eyes: a moment off it (EyeSlack) does not start the dwell over.
+        bool eyes = vr.EyesValid;
+        float edge = eyes ? EyeEdge : Edge, dwell = eyes ? EyeDwell : Dwell, slack = eyes ? EyeSlack : 0;
+        bool on = hit >= 0 && hit != row.Focused;
+        if (on) { if (row.Seen != hit) { row.Seen = hit; row.SeenSince = now; } row.SeenAt = now; }
+        else if (row.Seen >= 0 && now - row.SeenAt > slack) row.Seen = -1;
+        bool inside = on && (hit > row.Focused ? u > edge : u < 1 - edge);
+        if (inside && hit == row.Looked)
         {
-            // inside the neighbour: past 5 % of its drawn width from the edge on the focused one's side (Edge)
-            float edge = vr.EyesValid ? EyeEdge : Edge, dwell = vr.EyesValid ? EyeDwell : Dwell;
-            bool inside = hit > row.Focused ? u > edge : u < 1 - edge;
-            if (!inside) row.Looked = -1;
-            else if (row.Looked != hit) { row.Looked = hit; row.LookSince = now; }
-            else if (now - row.LookSince >= dwell) { Switch(row, hit); return; }
+            row.LookOkAt = now;
+            if (now - row.LookSince >= dwell)
+            {
+                if (eyes) Waited(now - (row.Seen == hit ? row.SeenSince : row.LookSince));
+                Switch(row, hit);
+                return;
+            }
+        }
+        else if (inside) { row.Looked = hit; row.LookSince = row.LookOkAt = now; }
+        else if (row.Looked >= 0 && now - row.LookOkAt > slack)
+        {
+            if (eyes && on && hit == row.Looked) _restarts++;          // (off its inside, still on it: the line between - started over)
+            row.Looked = -1;
         }
         // a laser on another monitor of the row: a short dwell, then that one (you are about to click there)
         int pointed = -1;
@@ -485,6 +508,28 @@ public sealed class GazeFocus
         if (pointed < 0) row.Pointed = -1;
         else if (row.Pointed != pointed) { row.Pointed = pointed; row.PointSince = now; }
         else if (now - row.PointSince >= LaserDwell) Switch(row, pointed);
+    }
+
+    // the eyes' switches, for the log every 5 minutes (Erik's next VR test says how long the look waited for real)
+    int _eyeSwitches, _restarts;
+    double _waitSum, _waitMax, _statsAt = -1;
+
+    void Waited(double s)
+    {
+        _eyeSwitches++;
+        _waitSum += s;
+        _waitMax = Math.Max(_waitMax, s);
+    }
+
+    void Stats(double now)
+    {
+        if (_statsAt < 0) { _statsAt = now + 300; return; }
+        if (now < _statsAt) return;
+        _statsAt = now + 300;
+        if (_eyeSwitches == 0 && _restarts == 0) return;
+        Log.Info($"focus: {_eyeSwitches} switch(es) by the eyes in 5 min - the look on the neighbour {(_eyeSwitches > 0 ? _waitSum / _eyeSwitches : 0):0.00} s on " +
+                 $"average before it (at most {_waitMax:0.00} s), the eyes' readings ~0.12 s late on top; {_restarts} dwell(s) started over at its inner line");
+        (_eyeSwitches, _restarts, _waitSum, _waitMax) = (0, 0, 0, 0);
     }
 
     void Switch(Row row, int to)
