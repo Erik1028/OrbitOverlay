@@ -53,6 +53,13 @@ public sealed class SlimeCharge
         else if (SessionAt >= 0 && now - _lastOn > EndAfter) End();
     }
 
+    // SteamVR went (quit or gone): the session is over now - Orbit leaves with SteamVR, so the 10 minutes' wait never came and nothing was
+    // ever learned (review 10-29)
+    public void EndNow()
+    {
+        if (SessionAt >= 0) End();
+    }
+
     void End()
     {
         if (_lastOn - SessionAt >= MinSession) { UsualMin = Ease(UsualMin, (float)((_lastOn - SessionAt) / 60)); Learned = true; }

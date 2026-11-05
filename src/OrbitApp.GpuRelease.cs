@@ -79,6 +79,9 @@ public sealed partial class OrbitApp
         if ((!_win.Visible || _win.WindowState == System.Windows.Forms.FormWindowState.Minimized) && now - _win.LastShown >= SettingsKeepS)
             _win.View.Dispose95();
         GpuReleased(s - Surface.LiveBytes, "the settings' kept textures, away a minute");
+        long fr = Surface.LiveBytes;
+        ScreenFrame.Idle(now);              // the screens' frames no panel holds any more (SteamVR gone: nothing asks for them; Panels/ScreenFrame.cs)
+        GpuReleased(fr - Surface.LiveBytes, "the screens' frame pictures, no screen holds them");
         if (!_vr.Connected) return;
         long f = Surface.LiveBytes;
         foreach (var d in _desktops) d.ReleaseIdleFx(now);

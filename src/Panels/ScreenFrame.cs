@@ -29,8 +29,12 @@ namespace Orbit;
 //    read back a frame later without waiting, a little more colourful, the brightness capped, eased over ~0.4 s): at most 4 readings a
 //    second, only of a new picture; no texture is written for it, only a colour handed over. Comes with the frame.
 // A picture depends on the style and the screen's shape only (Cyber's frame on its panel's tag and picture size too): drawn once, shared
-// by every panel of that shape, handed to SteamVR only when
-// it changes; one nobody has shown for half a minute (a window resized to another shape) is let go. They follow the panel's fade (after
+// by every panel of that shape, handed to SteamVR only when it changes. One no panel has any more (a window resized to another shape) is
+// let go after half a minute; a hidden panel's are kept (Erik's 10-28 log: each time the monitors came back after half a minute away,
+// all of them were drawn again on the main thread - a 52-70 ms frame and ~30 MB of pixels each time). Drawn again only when what they show
+// changes - the style, Modern's accent for its power light, the frame on or off for the shadow's cut-out - not on every Look change (a
+// slider's drag redrew them every step: review 10-29); a new size waits until it has settled a moment (a window resized live: its old
+// picture stretched meanwhile, the old one let go at once). Nothing drawn (SteamVR gone): the app's GPU sweep lets them go (Idle). They follow the panel's fade (after
 // Cyber's unfold), its gaze focus size, a hand it is attached to, night mode; theater mode: none (the big screen has its own room).
 // Hidden: hidden, no readings.
 public sealed class ScreenFrame : IDisposable
@@ -58,12 +62,20 @@ public sealed class ScreenFrame : IDisposable
     VrOverlay _frame, _shadow, _light;
     Surface _frameTex, _shadowTex, _lightTex;         // the picture each was given last
     Ambilight _amb;                                   // the screen's edge colours, for its light
+    // the pictures this panel shows (by kind): kept while it lives, shown or not; Cyber's picture size text, made when the size changes
+    readonly (Kind kind, int shape, string hud, uint tone)?[] _holds = new (Kind, int, string, uint)?[3];
+    readonly (Kind kind, int shape, string hud, uint tone)?[] _want = new (Kind, int, string, uint)?[3];   // the picture asked for, since
+    readonly double[] _wantAt = new double[3];                                                            // (a new size settling)
+    Vector2 _resFor = new(-1, -1);
+    string _res = "", _hud = "";
+    bool _framed;                                     // the frame is on (the shadow's cut-out: the frame's outline, else the screen's)
     double _last = -1, _nextRead;
     long _readFrame = -1;
     bool _lit;                                        // the light showed last frame (shown again: its colours taken as they come)
 
     public ScreenFrame(string key)
     {
+        lock (_live) _live.Add(this);
         _key = key;
         int h = 0;
         foreach (char ch in key) h = h * 31 + ch;
@@ -81,13 +93,17 @@ public sealed class ScreenFrame : IDisposable
         bool on = Painter != null && panel != null && show && panel.Visible && tex.X > 0 && tex.Y > 0;
         // (Cyber's unfold grows the screen out of a line until 80 % of its fade: the frame comes after it, in every style alike)
         float alpha = on ? panel.Alpha * Math.Clamp((vis - 0.75f) / 0.25f, 0, 1) : 0;
+        _framed = a.MonitorFrame;
+        // hidden while nothing of Orbit's shows: its pictures drawn ahead, one a frame - unseen then (Erik's 11-04 log: the monitors hidden
+        // at the start, their first show drew them all, a 38 ms frame with the laser stopped)
+        if (alpha <= 0.002f && Painter != null && tex.X > 0 && tex.Y > 0 && VrOverlay.ShownCount == 0) Prewarm(a, tex, now);
         Place(ref _frame, ref _frameTex, Kind.Frame, a.MonitorFrame, alpha, panel, tex, now);
         Place(ref _shadow, ref _shadowTex, Kind.Shadow, a.MonitorShadow, alpha, panel, tex, now);
         bool light = a.MonitorFrame && alpha > 0.002f && Light(screen, now, dt);
         if (!light)
         {
             _light?.Hide();
-            if (_lit) _amb?.Forget();                 // (its colours are old news when it shows again)
+            if (_lit) { _amb?.Forget(); _readFrame = -1; _nextRead = 0; }    // (its colours are old news when it shows again: read again)
             _lit = false;
             return;
         }
@@ -127,6 +143,7 @@ public sealed class ScreenFrame : IDisposable
             Log.Warn($"screen light ({_key}): {e.Message}");
             _amb?.Dispose();
             _amb = null;
+            _readFrame = -1;
             return false;
         }
     }
@@ -138,7 +155,7 @@ public sealed class ScreenFrame : IDisposable
         if (!wanted || alpha <= 0.002f) { ov?.Hide(); return; }
         try
         {
-            var surf = Picture(kind, tex, now, _tag);
+            var surf = Picture(kind, tex, now);
             if (ov == null)
             {
                 string what = kind switch { Kind.Shadow => "shadow", Kind.Light => "light", _ => "frame" };
@@ -175,6 +192,7 @@ public sealed class ScreenFrame : IDisposable
 
     public void Dispose()
     {
+        lock (_live) _live.Remove(this);
         _frame?.Dispose(); _frame = null;
         _shadow?.Dispose(); _shadow = null;
         _light?.Dispose(); _light = null;
@@ -185,41 +203,143 @@ public sealed class ScreenFrame : IDisposable
 
     const double Unused = 30, Grace = 2;              // let go after this long unshown; disposed this long after (an overlay may show it till then)
     // (Cyber's frame carries its panel's tag and picture size: one of its own per panel, the rest shared)
-    static readonly Dictionary<(Kind kind, int shape, string hud), (Surface surf, double used)> _pics = new();
+    static readonly Dictionary<(Kind kind, int shape, string hud, uint tone), (Surface surf, double used)> _pics = new();
     static readonly List<(Surface surf, double at)> _retired = new();
+    static readonly List<ScreenFrame> _live = new();           // every panel's frame alive (the pictures they hold are kept)
+    static readonly HashSet<(Kind, int, string, uint)> _held = new();
+    const double Settle = 0.35;                       // s a new size waits (its old picture stretched) before it is drawn
     static int _picsFor = int.MinValue;
     static double _sweep;
 
-    static Surface Picture(Kind kind, Vector2 tex, double now, string tag)
+    // what every picture shows besides its shape: the style (the accent is only Modern's frame's: in its key)
+    static int Look() => HashCode.Combine(Theme.Retro, Theme.Cyber, Theme.Classic);
+
+    // the picture of this kind for this screen now: the style's (a new style lets every picture go), its shape, Cyber's tag and size,
+    // Modern's accent / the shadow's cut-out
+    (Kind, int, string, uint) KeyOf(Kind kind, Vector2 tex, double now)
     {
-        if (_picsFor != Theme.Version)
+        int look = Look();
+        if (_picsFor != look)
         {
             foreach (var (s, _) in _pics.Values) _retired.Add((s, now));
             _pics.Clear();
-            _picsFor = Theme.Version;
-        }
-        if (now >= _sweep)
-        {
-            _sweep = now + 5;
-            foreach (var (key, (s, used)) in _pics)
-                if (now - used > Unused) { _retired.Add((s, now)); _pics.Remove(key); }
-            _retired.RemoveAll(r => { if (now - r.at < Grace) return false; r.surf.Dispose(); return true; });
+            _picsFor = look;
         }
         int shape = (int)MathF.Round(tex.Y / tex.X * 10000);
-        string res = $"{(int)tex.X}×{(int)tex.Y}", hud = Theme.Cyber && kind == Kind.Frame ? tag + " " + res : "";
-        if (_pics.TryGetValue((kind, shape, hud), out var pic))
+        if (tex != _resFor)
         {
-            _pics[(kind, shape, hud)] = (pic.surf, now);
+            _resFor = tex;
+            _res = $"{(int)tex.X}×{(int)tex.Y}";
+            _hud = _tag + " " + _res;
+        }
+        uint tone = kind switch
+        {
+            Kind.Frame when !Theme.Classic && !Theme.Cyber => Theme.Accent,     // Modern's power light
+            Kind.Shadow => _framed ? 1u : 0u,                                   // its cut-out: the frame's or the screen's
+            _ => 0u,
+        };
+        return (kind, shape, Theme.Cyber && kind == Kind.Frame ? _hud : "", tone);
+    }
+
+    // the first picture this hidden screen will want and has not got, drawn now (at most one a frame)
+    void Prewarm(AppearanceConfig a, Vector2 tex, double now)
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            var kind = (Kind)k;
+            if (kind == Kind.Shadow ? !a.MonitorShadow : !a.MonitorFrame) continue;
+            if (_pics.ContainsKey(KeyOf(kind, tex, now))) continue;
+            try { Picture(kind, tex, now); }
+            catch (Exception e) { Log.Warn($"screen frame ({_key}): {e.Message}"); }
+            return;
+        }
+    }
+
+    Surface Picture(Kind kind, Vector2 tex, double now)
+    {
+        var key = KeyOf(kind, tex, now);
+        if (now >= _sweep) Sweep(now);
+        int k = (int)kind;
+        if (_pics.TryGetValue(key, out var pic))
+        {
+            _pics[key] = (pic.surf, now);
+            _holds[k] = key;
             return pic.surf;
         }
+        // a new one: while what is asked for keeps changing (a window resized live, a hue dragged) the old picture stays a moment
+        if (_want[k] != key) { _want[k] = key; _wantAt[k] = now; }
+        if (now - _wantAt[k] < Settle && _holds[k] is { } held && _pics.TryGetValue(held, out var old))
+        {
+            _pics[held] = (old.surf, now);
+            return old.surf;
+        }
         float hw = tex.Y / tex.X;
-        var surf = kind switch { Kind.Shadow => DrawShadow(Painter, hw), Kind.Light => DrawLight(Painter, hw), _ => DrawFrame(Painter, hw, tag, res) };
-        _pics[(kind, shape, hud)] = (surf, now);
+        var surf = kind switch
+        {
+            Kind.Shadow => DrawShadow(Painter, hw, _framed), Kind.Light => DrawLight(Painter, hw), _ => DrawFrame(Painter, hw, _tag, _res),
+        };
+        _pics[key] = (surf, now);
+        // the one it replaces, let go at once when no other panel holds it (a resize's sizes did not wait half a minute each)
+        if (_holds[k] is { } prev && prev != key && _pics.TryGetValue(prev, out var was) && !HeldByOthers(prev))
+        {
+            _retired.Add((was.surf, now));
+            _pics.Remove(prev);
+        }
+        _holds[k] = key;
         return surf;
+    }
+
+    bool HeldByOthers((Kind, int, string, uint) key)
+    {
+        lock (_live)
+            foreach (var f in _live)
+                if (f != this && Array.IndexOf(f._holds, key) >= 0) return true;
+        return false;
+    }
+
+    // the app's GPU sweep (OrbitApp.GpuRelease.cs), whether anything is drawn or not: with SteamVR gone no picture is asked for, and they
+    // (and the pixels' buffer) were kept till the next session
+    internal static void Idle(double now)
+    {
+        if (now < _sweep) return;
+        Sweep(now);
+        if (_pics.Count == 0 && _retired.Count == 0) _scratch = null;
+    }
+
+    // every 5 s: a picture no live panel holds and none has shown for Unused is let go (disposed Grace later)
+    static void Sweep(double now)
+    {
+        _sweep = now + 5;
+        _held.Clear();
+        lock (_live)
+            foreach (var f in _live)
+                foreach (var h in f._holds)
+                    if (h is { } k) _held.Add(k);
+        foreach (var (key, (s, used)) in _pics)
+            if (!_held.Contains(key) && now - used > Unused) { _retired.Add((s, now)); _pics.Remove(key); }
+        _retired.RemoveAll(r => { if (now - r.at < Grace) return false; r.surf.Dispose(); return true; });
+    }
+
+    // the texel-by-texel pictures' pixels: one buffer, cleared and used again (each is copied into its bitmap at once; a 2048-wide
+    // frame's is 9 MB - made new each time, every one was a large-object heap allocation)
+    static uint[] _scratch;
+    static uint[] Scratch(int n)
+    {
+        if (_scratch == null || _scratch.Length < n) return _scratch = new uint[n];
+        Array.Clear(_scratch, 0, n);
+        return _scratch;
     }
 
     // the frame's and the light's places in a picture w texels wide, for a screen hw tall per wide: its height, the screen's hole, the
     // frame's outer edge (the bezel round the hole); the clear margin round that is the rest
+    // the picture's width for a screen hw tall per wide: w, or less for a very tall one (its height at most 8192 texels - D3D11 takes
+    // 16384; a tall window's frame threw on every frame: review 10-29)
+    internal static int WidthFor(int w, float hw)
+    {
+        float k = 1 + 2 * (Bezel + Pad);
+        return Math.Clamp((int)(8192 * k / (hw + 2 * (Bezel + Pad))), 64, w);
+    }
+
     internal static (int h, RectangleF hole, RectangleF outer) Layout(int w, float hw)
     {
         float k = 1 + 2 * (Bezel + Pad);
@@ -303,8 +423,8 @@ public sealed class ScreenFrame : IDisposable
     // extras: drawn over it (the outer edge, the hole, the bezel's width), before the hole is cleared
     static Surface Shaded(Painter p, float hw, Face f, Action<RectangleF, RectangleF, float> extras = null)
     {
-        var (h, hole, o) = Layout(FrameW, hw);
-        int w = FrameW;
+        int w = WidthFor(FrameW, hw);
+        var (h, hole, o) = Layout(w, hw);
         float m = hole.X - o.X, r = m * Corner();
         float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
         float round = MathF.Max(1, f.Round * m), lip = MathF.Max(1, f.Lip * m), seam = MathF.Max(1.2f, 0.06f * m);
@@ -316,7 +436,7 @@ public sealed class ScreenFrame : IDisposable
         var L = Vector3.Normalize(new Vector3(0, -0.7f, 1));
         var H = Vector3.Normalize(L + Vector3.UnitZ);
         float flatSpec = Pow24(H.Z);
-        var px = new uint[w * h];
+        var px = Scratch(w * h);
         int y0 = Math.Max(0, (int)o.Y - 1), y1 = Math.Min(h, (int)MathF.Ceiling(o.Bottom) + 1);
         int x0 = Math.Max(0, (int)o.X - 1), x1 = Math.Min(w, (int)MathF.Ceiling(o.Right) + 1);
         int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;          // (the screen's columns, skipped in its rows)
@@ -429,8 +549,9 @@ public sealed class ScreenFrame : IDisposable
     // the Terminal's lines glowing a little on the black glass
     static Surface Drawn(Painter p, float hw, int units)
     {
-        var (h, hole, o) = Layout(FrameW, hw);
-        var surf = new Surface(p.Gpu, FrameW, h);
+        int fw = WidthFor(FrameW, hw);
+        var (h, hole, o) = Layout(fw, hw);
+        var surf = new Surface(p.Gpu, fw, h);
         static RectangleF Snap(RectangleF r) => RectangleF.FromLTRB(MathF.Round(r.Left), MathF.Round(r.Top), MathF.Round(r.Right), MathF.Round(r.Bottom));
         var oS = Snap(o);
         var hS = Snap(hole);
@@ -465,10 +586,10 @@ public sealed class ScreenFrame : IDisposable
     // it; clear where the screen is and outside the frame's (smoothed, rounded) edge
     internal static Surface DrawLight(Painter p, float hw)
     {
-        var (h, hole, o) = Layout(LightW, hw);
+        int w = WidthFor(LightW, hw);
+        var (h, hole, o) = Layout(w, hw);
         float m = hole.X - o.X, r = m * Corner();
-        int w = LightW;
-        var px = new uint[w * h];
+        var px = Scratch(w * h);
         float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
         int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;
         for (int y = 0; y < h; y++)
@@ -503,16 +624,17 @@ public sealed class ScreenFrame : IDisposable
 
     // the shadow: black - a soft one strongest just under the screen, fading over its room, and a tight one hugging the frame all round
     // (where it meets what is behind it); clear where the frame is (its own outline, rounded as it is: it never darkens the picture)
-    internal static Surface DrawShadow(Painter p, float hw)
+    internal static Surface DrawShadow(Painter p, float hw, bool framed = true)
     {
         float k = 1 + 2 * Margin;
         int w = ShadowW, h = Math.Max(8, (int)MathF.Round(ShadowW * (hw + 2 * Margin) / k));
         float px = ShadowW / k;                               // the screen's width, px
         float cx = w / 2f, cy = h / 2f;
         // the frame's outer edge (cut out, half a texel in: tucked under the frame's smoothed edge), the soft one: as wide, a little lower
-        float fw = px * (1 + 2 * Bezel) / 2, fh = px * (hw + 2 * Bezel) / 2, fr = px * Bezel * Corner();
+        float bz = framed ? Bezel : 0;                        // (no frame: the screen's own outline, square)
+        float fw = px * (1 + 2 * bz) / 2, fh = px * (hw + 2 * bz) / 2, fr = px * bz * Corner();
         float sw = fw * 0.98f, sh = fh * 0.97f, drop = px * 0.035f, blur = px * 0.075f, tight = px * 0.02f;
-        var a = new uint[w * h];
+        var a = Scratch(w * h);
         for (int y = 0; y < h; y++)
         {
             float dy = MathF.Max(0, MathF.Abs(y + 0.5f - cy - drop) - sh);

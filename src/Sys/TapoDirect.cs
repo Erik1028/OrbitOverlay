@@ -26,8 +26,14 @@ public sealed class TapoDirect : IDisposable
     // only ever the bulb's own address: a redirect is not followed (whatever answers there must not send the handshake on to another
     // host - it is a "Bulb error 3xx" instead). An answer is at most 64 KB (the bulb's are under 4 KB; HttpClient would take up to 2 GB
     // of anything that answers there, every poll): a bigger one is not read ("The bulb's answer could not be read").
-    readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(3) })
-        { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = MaxAnswer };
+    // A connection is kept for the next call only 4 s (Erik's 10-27/28 logs: ~23 "The response ended prematurely" a night - the minute's
+    // poll went out on the connection the bulb had closed meanwhile, HttpClient keeping it a minute): a slider's burst of commands still
+    // shares one, the minute's poll makes its own.
+    readonly HttpClient _http = new(new SocketsHttpHandler
+    {
+        UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(3),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(4),
+    }) { Timeout = TimeSpan.FromSeconds(8), MaxResponseContentBufferSize = MaxAnswer };
     const int MaxAnswer = 64 * 1024;
     readonly string _uuid = Convert.ToBase64String(MD5.HashData(Guid.NewGuid().ToByteArray()));
     Session _s;

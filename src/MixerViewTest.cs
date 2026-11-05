@@ -395,6 +395,12 @@ static class MixerViewTools
         Log.Info($"mixertest: '{d.Name}' present {d.Present}, sets its volume itself {d.HardwareVolume}, apps would follow the master in VR " +
                  $"{AudioMixer.IgnoresOwnVolume(d.Name, d.HardwareVolume, "auto")} (auto), master {m.Master:0.00}{(m.MasterMuted ? " muted" : "")}, sessions {d.Sessions.Count}, " +
                  $"apps {m.Apps.Count}, wrote nothing: sync off {!m.PerApp}");
+        // the device's own meter, read on this thread as the app reads it on its main thread (10-29: Virtual Desktop's could not be read
+        // across from the mixer's thread)
+        float pk = -1;
+        for (int i = 0; i < 5; i++) { pk = Math.Max(pk, m.OutputPeak()); Thread.Sleep(20); }
+        Log.Info($"mixertest: the device's meter {(pk < 0 ? "NOT read" : pk.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))} " +
+                 $"(this thread {Thread.CurrentThread.GetApartmentState()})");
         foreach (var a in m.Apps)
             Log.Info($"mixertest:   {a.Name} level {a.Level:0.00}{(a.Muted ? " muted" : "")}{(a.Active ? " playing" : "")} peak {a.Peak:0.00} icon " +
                      $"{(a.Icon32 != null ? "32" : "-")}/{(a.Icon16 != null ? "16" : "-")} sessions {a.Sessions.Count}{(a.System ? " (system)" : "")}");

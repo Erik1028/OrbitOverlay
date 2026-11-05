@@ -408,7 +408,13 @@ public sealed partial class WristPanel
         }
         // lying: one row high, the strip in the bars' place; taller, the strip first and the rows under it
         if (lie && w.H == 1) { SvLieStrip(new RectangleF(x, r.Y + 38, iw, r.Bottom - 10 - (r.Y + 38)), d, id, lead, w); return; }
-        if (w.H == 1) { SvBars(new RectangleF(x, r.Y + 36, iw, r.Bottom - 10 - (r.Y + 36)), id); return; }
+        if (w.H == 1)
+        {
+            // (Header's band ends at 34 px: the bars a little lower, not on its edge - the styles' check, seen 10-25)
+            float bt = r.Y + (Bento.StyleIndex(w.Style) == 4 ? 40 : 36);
+            SvBars(new RectangleF(x, bt, iw, r.Bottom - 10 - bt), id);
+            return;
+        }
         float top = r.Y + 34;
         if (lie) { float sh = _big ? 50 : 38; SvLieStrip(new RectangleF(x, top + 2, iw, sh), d, id, lead, w); top += sh + 10; }
         // tall: a row each - where (a bolt in front while charging), the battery at the right, its line under them

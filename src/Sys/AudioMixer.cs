@@ -728,6 +728,13 @@ sealed class CoreAudioDevice : IMixerDevice
     CoreAudio.IAudioSessionManager2 _mgr;
     CoreAudio.IAudioMeterInformation _meter;     // the device's own meter: made the first time it is asked for (Peak)
     bool _meterTried;
+    // The meter lives on the thread that reads it (the app's main thread, an STA) with an enumerator and a device of its own: the device
+    // above is the mixer thread's, and Virtual Desktop's speakers' meter could not be used across the two ("Specified cast is not valid",
+    // Erik's 10-28 log - the Cyber horizon never breathed with it). A device change only marks it stale (no COM call across threads); the
+    // reader makes it again.
+    CoreAudio.IMMDeviceEnumerator _mEn;
+    CoreAudio.IMMDevice _mDev;
+    volatile bool _meterStale;
     Callback _cb;
     string _id;
     bool _warned;
@@ -876,12 +883,15 @@ sealed class CoreAudioDevice : IMixerDevice
         if (_dev == null) return -1;
         try
         {
+            if (_meterStale) { _meterStale = false; ReleaseMeterHere(); _meterTried = false; }
             if (_meter == null)
             {
                 if (_meterTried) return -1;
                 _meterTried = true;
+                _mEn ??= (CoreAudio.IMMDeviceEnumerator)CoreAudio.NewEnumerator();
+                if (_mEn.GetDefaultAudioEndpoint(eRender, eConsole, out _mDev) != 0 || _mDev == null) return -1;
                 var pid = typeof(CoreAudio.IAudioMeterInformation).GUID;
-                if (_dev.Activate(ref pid, CLSCTX_ALL, IntPtr.Zero, out object o) != 0 || o == null) return -1;
+                if (_mDev.Activate(ref pid, CLSCTX_ALL, IntPtr.Zero, out object o) != 0 || o == null) return -1;
                 _meter = o as CoreAudio.IAudioMeterInformation;
                 if (_meter == null) { Marshal.ReleaseComObject(o); return -1; }
             }
@@ -889,17 +899,21 @@ sealed class CoreAudioDevice : IMixerDevice
         }
         catch (Exception e)
         {
-            Warn("meter: " + e.Message);
-            ReleaseMeter();
+            Warn("meter: " + e.GetType().Name + ": " + e.Message);
+            ReleaseMeterHere();
             _meterTried = true;
             return -1;
         }
     }
 
-    void ReleaseMeter()
+    // (the device changed, on the mixer's thread: the reader makes its meter again)
+    void ReleaseMeter() => _meterStale = true;
+
+    // the meter's own objects, on the thread that reads it
+    void ReleaseMeterHere()
     {
         if (_meter != null) { try { Marshal.ReleaseComObject(_meter); } catch { } _meter = null; }
-        _meterTried = false;
+        if (_mDev != null) { try { Marshal.ReleaseComObject(_mDev); } catch { } _mDev = null; }
     }
 
     public bool WriteMaster(float level, bool mute)
@@ -1066,6 +1080,8 @@ sealed class CoreAudioDevice : IMixerDevice
     {
         Release();
         if (_en != null) { try { Marshal.ReleaseComObject(_en); } catch { } _en = null; }
+        ReleaseMeterHere();                     // (the app's thread disposes: the meter's own)
+        if (_mEn != null) { try { Marshal.ReleaseComObject(_mEn); } catch { } _mEn = null; }
     }
 }
 

@@ -34,7 +34,7 @@ public sealed partial class TheaterBar : IPointerTarget, IDisposable
     Surface _surf, _canvas95, _retired;     // _retired: the last size's texture, freed once the overlay has the new one
     int _tw, _th, _w95, _layoutKey = -1, _look = -1;
     public VrOverlay Ov { get; private set; }
-    float _vis, _lastSize, _wheelAcc, _drawnDim = -1;
+    float _vis, _lastSize, _wheelAcc, _drawnDim = -1, _barDist = -1;
     bool _dirty = true, _wasOn, _theater, _drawnCurved, _drawnKb;
     double _showUntil, _holdUntil, _wake = double.PositiveInfinity;    // _wake: a style's animation wants its next frame then (AnimWake.cs)
     Hand? _owner;
@@ -160,7 +160,11 @@ public sealed partial class TheaterBar : IPointerTarget, IDisposable
             else { sw = _target.WorldTransform; swidth = _target.Overlay.Width; scurv = _target.Overlay.Curvature; }
             var ts = _target.TextureSize;
             float screenH = swidth * ts.Y / Math.Max(1, ts.X);
-            float dist = vr.HmdValid ? Vector3.Distance(vr.Hmd.Translation, sw.Translation) : 2.5f;
+            // the distance followed in 2 % steps: the head's every small move resized the bar - its width, place and bend sent to SteamVR every
+            // frame at rest, the bar being there all the time now (review 10-29)
+            float d0 = vr.HmdValid ? Vector3.Distance(vr.Hmd.Translation, sw.Translation) : 2.5f;
+            if (_barDist < 0 || MathF.Abs(d0 - _barDist) > 0.02f * _barDist) _barDist = d0;
+            float dist = _barDist;
             float hM = HeightAt(dist), wM = hM * _tw / _th;
             _world = Matrix4x4.CreateTranslation(0, -(screenH / 2 + hM * 0.35f + hM / 2) - (1 - e) * hM * 0.4f, 0.01f) * sw;
             Ov.SetWidth(wM);

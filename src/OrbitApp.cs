@@ -647,6 +647,7 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
                 _nextRuntimeCheck = now + 2;
                 if (!VrSession.RuntimeRunning())
                 {
+                    SlimeSessionOver();
                     DisconnectVr(false);
                     if (_startHidden) _quit = true;   // started by SteamVR and SteamVR is gone (crash / killed)
                 }
@@ -1225,6 +1226,7 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         if ((EVREventType)ev.eventType == EVREventType.VREvent_Quit)
         {
             Log.Info("SteamVR is quitting");
+            SlimeSessionOver();                 // (the SlimeVR charge plan learns the session now: OrbitApp.SlimeVr.cs)
             DisconnectVr(true);
             if (_startHidden) _quit = true;   // started by SteamVR -> leave with it
         }

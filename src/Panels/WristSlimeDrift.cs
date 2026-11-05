@@ -21,6 +21,9 @@ public sealed partial class WristPanel
     string _svWorstLine = "", _svWorstT = "";    // "Left thigh drifts the most" / "Every tracker holds steady" ("": no readings); the Terminal's
 
     const string SvNoDrift = "No drift readings", SvNoDriftHint = "Turn on Stay Aligned in SlimeVR";
+    int _svOnRows;                             // trackers on now (none: the empty side says to turn them on, not Stay Aligned - review 10-29)
+    string SvNoDriftNow => _svOnRows == 0 ? "No trackers" : SvNoDrift;
+    string SvNoDriftHintNow => _svOnRows == 0 ? "Turn your trackers on" : SvNoDriftHint;
 
     // a number of degrees as the side writes it: a decimal under 10 ("3.4"), whole from 10 ("12") - the culture's separator
     static object SvNum(float v) => v < 9.95f ? Math.Round(v, 1) : (int)MathF.Round(v);
@@ -43,12 +46,13 @@ public sealed partial class WristPanel
     // the row drifting most (after the rows): its level, its line
     void SvWorstNow(SlimeVrLink.Snapshot s)
     {
-        (_svWorst, _svDrifts, _svWorstLv, _svWorstLine, _svWorstT) = (-1, 0, StatLevel.Ok, "", "");
+        (_svWorst, _svDrifts, _svWorstLv, _svWorstLine, _svWorstT, _svOnRows) = (-1, 0, StatLevel.Ok, "", "", 0);
         if (s == null) return;
         int most = -1;
         for (int i = 0; i < _svRows.Count; i++)
         {
             var e = _svRows[i];
+            if (e.On) _svOnRows++;
             if (!e.On || !e.HasDrift) continue;
             _svDrifts++;
             if (most < 0 || e.DLv > _svRows[most].DLv || (e.DLv == _svRows[most].DLv && e.DriftAbs > _svRows[most].DriftAbs)) most = i;
@@ -78,13 +82,13 @@ public sealed partial class WristPanel
             // nothing read: why, and what would help
             if (cy)
             {
-                CyMono(SvCut(Upper(SvNoDrift), R.Width, 17, FontWeight.SemiBold, CyberHud.Mono), R.X, R.Y + R.Height / 2, R.Width + 2, CyG, 17);
-                CyMono(SvCut(Upper(SvNoDriftHint), R.Width, CyNote, FontWeight.SemiBold, CyberHud.Mono), R.X, R.Y + R.Height / 2 + 24, R.Width + 2, CyberHud.Faint);
+                CyMono(SvCut(Upper(SvNoDriftNow), R.Width, 17, FontWeight.SemiBold, CyberHud.Mono), R.X, R.Y + R.Height / 2, R.Width + 2, CyG, 17);
+                CyMono(SvCut(Upper(SvNoDriftHintNow), R.Width, CyNote, FontWeight.SemiBold, CyberHud.Mono), R.X, R.Y + R.Height / 2 + 24, R.Width + 2, CyberHud.Faint);
                 return;
             }
             float my = R.Y + (R.Height - 56) / 2;
-            _p.Text(SvCut(SvNoDrift, R.Width, 22, FontWeight.SemiBold), new RectangleF(R.X, my, R.Width, 32), Bento.Text, 22, FontWeight.SemiBold, TextAlignment.Center);
-            _p.Text(SvCut(SvNoDriftHint, R.Width, SmallText, FontWeight.SemiBold), new RectangleF(R.X, my + 32, R.Width, 26), Sub, SmallText, FontWeight.SemiBold,
+            _p.Text(SvCut(SvNoDriftNow, R.Width, 22, FontWeight.SemiBold), new RectangleF(R.X, my, R.Width, 32), Bento.Text, 22, FontWeight.SemiBold, TextAlignment.Center);
+            _p.Text(SvCut(SvNoDriftHintNow, R.Width, SmallText, FontWeight.SemiBold), new RectangleF(R.X, my + 32, R.Width, 26), Sub, SmallText, FontWeight.SemiBold,
                 TextAlignment.Center);
             return;
         }
@@ -154,8 +158,8 @@ public sealed partial class WristPanel
         if (_svDrifts == 0)
         {
             W95Icons.Draw(_p, W95Icons.Id.Info32, box.X + 12, box.Y + 18);
-            _ui.Text95(SvFit95(SvNoDrift, box.Width - 64, true), new RectangleF(box.X + 56, box.Y + 20, box.Width - 60, 15), Blk95, true);
-            var ls = SvLines95(SvNoDriftHint, box.Width - 64);
+            _ui.Text95(SvFit95(SvNoDriftNow, box.Width - 64, true), new RectangleF(box.X + 56, box.Y + 20, box.Width - 60, 15), Blk95, true);
+            var ls = SvLines95(SvNoDriftHintNow, box.Width - 64);
             for (int i = 0; i < ls.Length; i++) _ui.Text95(ls[i], new RectangleF(box.X + 56, box.Y + 38 + 13 * i, box.Width - 60, 13), Blk95);
             return;
         }

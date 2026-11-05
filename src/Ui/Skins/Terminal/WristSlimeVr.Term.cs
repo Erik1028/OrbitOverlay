@@ -352,8 +352,8 @@ public sealed partial class WristPanel
     {
         if (_svDrifts == 0)
         {
-            TPut(SvTFit(T.Up(Lang.T(SvNoDrift)), r.Width), r.X, r.Y + 4, T.HOT);
-            TPut(SvTFit(Lang.T(SvNoDriftHint), r.Width), r.X, r.Y + 15, T.DIM);
+            TPut(SvTFit(T.Up(Lang.T(SvNoDriftNow)), r.Width), r.X, r.Y + 4, T.HOT);
+            TPut(SvTFit(Lang.T(SvNoDriftHintNow), r.Width), r.X, r.Y + 15, T.DIM);
             return;
         }
         int n = _svRows.Count;

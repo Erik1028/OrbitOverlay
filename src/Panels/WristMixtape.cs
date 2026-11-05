@@ -39,6 +39,7 @@ public sealed partial class WristPanel
     // Erik 10-25 ("értékelés + play next"): the stars, a song lined up next / at the end, Up next rearranged by a row's handle
     const string MtStarOn = "", MtStarOff = "", MtNextIcon = "", MtAddIcon = "", MtGrip = "";
     int _mtDrag = -1, _mtDragTo;                                // the Up next entry dragged by its handle (-1: none), where it would go
+    string _mtDragId;                                           // its song (let go: moved only if it is still that one at that place)
     float _mtDragY0;                                            // the pointer's height when the handle was pressed
     string _mtNote;                                             // what a button just did ("Plays next"), said for a moment at the bottom
     double _mtNoteAt = -100;
@@ -319,7 +320,7 @@ public sealed partial class WristPanel
             if (_ui.Clickable(Ui.Id("wmtst", k), b, out bool over, out _) && !_ui.Inert) { m.Rate(rating == k + 1 ? 0 : k + 1); _dirty = true; }
             if (over) hover = k;
         }
-        int lit = hover >= 0 ? hover + 1 : rating;
+        int lit = hover < 0 ? rating : rating == hover + 1 ? 0 : hover + 1;      // (what a tap gives: the same number again takes them off)
         uint on = Theme.Cyber ? CyY : Bento.Accent, off = Theme.Cyber ? CyberHud.Faint : Bento.Faint;
         if (hover >= 0) on = Theme.Mix(on, Bento.Text, 0.35f);
         for (int k = 0; k < 5; k++)
@@ -408,7 +409,7 @@ public sealed partial class WristPanel
         // a drag let go: the move goes to Mixtape (the list shows it at once)
         if (_mtDrag >= 0 && !_ui.HeldNow(Ui.Id("wmtqh", _mtDrag)))
         {
-            if (_mtDrag < q.Length && _mtDragTo != _mtDrag) m.QueueMove(_mtDrag, Math.Clamp(_mtDragTo, 0, q.Length - 1));
+            if (_mtDrag < q.Length && _mtDragTo != _mtDrag && q[_mtDrag].Id == _mtDragId) m.QueueMove(_mtDrag, Math.Clamp(_mtDragTo, 0, q.Length - 1));
             _mtDrag = -1;
             _dirty = true;
             q = m.State.Queue;
@@ -456,7 +457,7 @@ public sealed partial class WristPanel
         if (dragged || RectangleF.Intersect(h, L).Height > 20)
         {
             _ui.Clickable(Ui.Id("wmtqh", i), h, out grip, out bool held);
-            if (held && _mtDrag < 0 && !_ui.Inert) { (_mtDrag, _mtDragTo, _mtDragY0) = (i, i, _ui.Mouse.Y); _dirty = true; }
+            if (held && _mtDrag < 0 && !_ui.Inert) { (_mtDrag, _mtDragTo, _mtDragY0, _mtDragId) = (i, i, _ui.Mouse.Y, s.Id); _dirty = true; }
             grip |= held;
         }
         _p.Icon(MtGrip, h, grip || dragged ? (Theme.Cyber ? CyY : Bento.Text) : (Theme.Cyber ? CyberHud.Faint : Bento.Faint), 16);
@@ -677,8 +678,9 @@ public sealed partial class WristPanel
                 if (_ui.Clickable(Ui.Id("wmt95r", k), sr, out bool over, out _) && !_ui.Inert) { m.Rate(st.Rating == k + 1 ? 0 : k + 1); _dirty = true; }
                 if (over) hover = k;
             }
+            int shown = hover < 0 ? st.Rating : st.Rating == hover + 1 ? 0 : hover + 1;      // (under the pointer: what a click gives)
             for (int k = 0; k < 5; k++)
-                _p.Pixels(Star95, c.X + 190 + k * 12, by + 7, k < st.Rating ? Blk95 : k <= hover ? 0xFF404040 : Gry95);
+                _p.Pixels(Star95, c.X + 190 + k * 12, by + 7, k < shown ? (hover < 0 ? Blk95 : 0xFF404040) : Gry95);
         }
         var q = st.Queue;
         // Mixtape's no (a PC song's stars) on the list's line for a moment

@@ -153,7 +153,7 @@ public sealed partial class WristPanel : IPointerTarget, IDisposable
         Alpha = Motion.Any ? Alpha + (target - Alpha) * Math.Min(1, dt * 10) : target;      // Motion off: there at once
         // looking away keeps an opened widget open: a look back finds it as it was (Erik 10-24: "a wristwatch megjegyezhetné hogy melyik
         // widget van nyitva akkor is ha elfordítom"); its X, a tap beside it or another page closes it
-        if (Alpha < 0.02f) { Ov.Hide(); _ptr.Leave(); SwipeCancel(); DockLetGo(); return; }
+        if (Alpha < 0.02f) { Ov.Hide(); _ptr.Leave(); SwipeCancel(); DockLetGo(); _mtDrag = -1; return; }      // (a song dragged in Up next: dropped, not moved)
         Ov.SetAlpha(Math.Min(1, Alpha));
         if (!Ov.Visible)
         {

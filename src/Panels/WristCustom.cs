@@ -1372,21 +1372,43 @@ public sealed partial class WristPanel
         float size = FitSize(s, iw, 15, FontWeight.SemiBold, null), least = Theme.OwnFont ? 15 : 14;
         for (int i = 1; i < forms.Length && size < least; i++) { s = forms[i]; size = FitSize(s, iw, 15, FontWeight.SemiBold, null); }
         size = MathF.Max(14, size);
-        // the grey still reads (4.5:1) on every card colour: a step toward the text colour where it would not (a two-tone purple: 4.2)
-        uint c = size < 15 ? Theme.Mix(Sub, Bento.Text, 0.3f) : Sub, b0 = Bento.Cur.Fill0 | 0xFF000000, b1 = Bento.Cur.Fill1 | 0xFF000000;
+        TextAt(Ellipsize(s, iw, size, FontWeight.SemiBold), x, by, iw + 2, Readable(Sub, size < 15 ? 0.3f : 0), size, FontWeight.SemiBold);
+    }
+
+    // A grey line on a card that still reads on every card colour and on glass over a bright world too (the Internet and FBTcal widgets'
+    // 2x2 lines - the styles' contrast check, 10-29)
+    uint ReadableSub() => Readable(Sub, 0, true);
+
+    // ink as it is where it reads (4.5:1) on this card, else stepped toward the text colour until it does (a two-tone purple: 4.2); from:
+    // the step it starts at (a note under 15 px: a touch lighter at once); seeThrough: glass measured as it shows - over the page and over
+    // a bright world, under its sheen (a note keeps the card's own colours, as it always did)
+    uint Readable(uint ink, float from = 0, bool seeThrough = false)
+    {
+        uint c = from > 0 ? Theme.Mix(ink, Bento.Text, from) : ink, f0 = Bento.Cur.Fill0, b0 = f0 | 0xFF000000, b1 = Bento.Cur.Fill1 | 0xFF000000;
+        // see-through (glass): what shows is the card over the page behind it - or, floating cards, over a bright world (Bento's glass
+        // keeps white text readable over both) - and under its sheen at the top
+        float a0 = (f0 >> 24) / 255f, sheen = (Bento.Cur.Sheen >> 24) / 255f;
+        uint lit = 0;
+        if (seeThrough && a0 < 0.999f)
+        {
+            uint fill = b0;
+            b0 = Theme.Mix(Bento.Page | 0xFF000000, fill, a0);
+            b1 = Theme.Mix(b0, 0xFFFFFFFF, sheen);
+            lit = Theme.Mix(Theme.Mix(0xFFFFFFFF, fill, a0), 0xFFFFFFFF, sheen) | 0xFF000000;
+        }
         // the card's gradient: either end may be under it, and so may the way between (two hues mixed can be darker than both:
         // a solid purple's middle gave 4.4)
-        float Worst(uint ink)
+        float Worst(uint i)
         {
-            float w = float.MaxValue;
-            for (int i = 0; i <= 4; i++) w = MathF.Min(w, Bento.Contrast(ink, Theme.Mix(b0, b1, i / 4f) | 0xFF000000));
+            float w = lit != 0 ? Bento.Contrast(i, lit) : float.MaxValue;
+            for (int k = 0; k <= 4; k++) w = MathF.Min(w, Bento.Contrast(i, Theme.Mix(b0, b1, k / 4f) | 0xFF000000));
             return w;
         }
         // aimed a little over 4.5: a card over the watch's dark back is drawn at 0.96, a shade darker than its colours
         const float Want = 4.7f;
-        for (float t = 0.3f; t <= 1.01f && Worst(c) < Want; t += 0.175f) c = Theme.Mix(Sub, Bento.Text, t);
+        for (float t = 0.3f; t <= 1.01f && Worst(c) < Want; t += 0.175f) c = Theme.Mix(ink, Bento.Text, t);
         if (Worst(c) < Want) c = Worst(0xFF000000) >= Worst(0xFFFFFFFF) ? 0xFF000000 : 0xFFFFFFFF;
-        TextAt(Ellipsize(s, iw, size, FontWeight.SemiBold), x, by, iw + 2, c, size, FontWeight.SemiBold);
+        return c;
     }
 
     void CalendarOrbit(RectangleF r, WatchWidget w, DateTime now)
