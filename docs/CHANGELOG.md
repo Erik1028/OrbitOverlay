@@ -3,6 +3,34 @@
 This file is built into the app: after an update, the "What's new" window shows every section newer than the
 version you came from. Format: "## <version> | <title>", then "- " points (an indented line continues a point).
 
+## 1.19.0 | Monitor frames, Internet and FBTcal widgets, refined motion
+- Monitor frame and shadow (Look > Monitor frame / Monitor shadow, on by default): every monitor and window in VR gets a
+  bezel in your style's own look - Modern's graphite with a power light, XP's silver, 7's glass, 95's raised grey, the
+  Mac's platinum, the Terminal's phosphor box, Cyber's plate with its HUD tag - and a soft shadow under it. The screen's
+  own light glows on the bezel. Nothing of the picture is ever covered, and the bezel meets the screen without a gap.
+- New widget: Internet - your router and the internet checked once a second while it is on your watch: every stall, how
+  long, whether your router went too, and whether VRChat dropping you came with one; a card when the internet goes and
+  when it is back.
+- New widget: FBTcal - whether FBTcal is ready and holds its pose while VRChat calibrates, a card when VRChat calibrates
+  without it; with FBTcal 1.2, Capture (with a SlimeVR full reset), Test, Save or Discard right from the watch.
+- SlimeVR: a Drift side (Stay Aligned's correction for each tracker and how fast it grows), a hand with the resets when
+  you put your trackers on, and a charge plan that names a tracker that would not last your usual session.
+- Mixtape: rate the song playing with stars, play a song next or add it to Up next from its row, drag Up next to
+  reorder it.
+- Gaze focus by the eyes follows your look faster (0.1 s on the next monitor) and no longer flickers at a monitor's edge.
+- Motion (Look > Motion: Full): a soft ripple from where you press a card or a button, in the card's own colour; icons
+  pop when a button goes on or off; the page steps back as a widget opens over it; cards rise and their bars fill as the
+  watch comes into view.
+- The battery widget on one row (2x1 and wider) shows its devices side by side, each as big as on a 1x1.
+- Texts are cut where they read best: a world's name to its first part ("The Black Cat"), a photo's world a little
+  smaller first, the friends online count whole ("+12"), a small folder's name without its count.
+- The bar under the monitors is there again whatever your PC's uptime (it went missing after 1-4 or 18-73 hours), and
+  outside theater mode it is just Theater and the keyboard.
+- The bulb: a call it missed is tried again, and a stale connection no longer costs a minute.
+- Lighter: an opened widget no longer redraws the page hidden under it, the watch makes no garbage while it rests or
+  moves, the photo and Minesweeper cards cost a third of what they did, monitor frames are drawn once and kept, and the
+  main loop no longer allocates while there is nothing to do.
+
 ## 1.18.0 | A photo gallery on the watch, SlimeVR, a camera button, recenter lying down
 - Photo gallery: the photo widget's opened view (and On this day's) has a Gallery button - every VRChat photo you took,
   one sheet of them as in VR Gallery (or by day: "All | Days"), newest first. Drag it with the laser or scroll with the

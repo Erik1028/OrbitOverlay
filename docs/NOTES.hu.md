@@ -196,6 +196,33 @@ dotnet publish -c Release -o dist
   és a billentyűzetet számolja; az Orbit saját lebegő beállításpanelje nem (Erik: a DXOverlay
   elindult, amikor csak a beállításokat nyitotta meg).
 
+## 1.19.0 – monitorkeret, Internet és FBTcal widget, finomabb mozgás, könnyebb képkockák (2026-11-28)
+
+- **Monitorkeret és árnyék** (`Panels/ScreenFrame.cs`, Look > Monitor frame / Monitor shadow): panelenként keret (3 mm), fény
+  (2,5 mm) és árnyék (6 mm) overlay a panel mögött, a panel saját hengerén; stílusonként saját anyag (Modern grafit, XP ezüst,
+  7 üveg, 95 / Mac / Terminál a skin saját vonalaival, Cyber HUD-címkével). Egyszer rajzolva, megosztva, a rejtett monitor
+  megtartja (`_holds`), előre rajzolva amíg semmi sem látszik. 11-07: a keret pereme a képernyő széle alá nyúlik (`Tuck` 0,4 %),
+  nincs rés oldalról nézve.
+- **Internet widget** (`Sys/NetWatch.cs`): router + 1.1.1.1 + 8.8.8.8 másodpercenként, csak ha a widget egy oldalon van VR-ben;
+  akadások, a VRChat kidobása (`RoomWatcher` OnDisconnected) összekötve; `internet.json`; `--nettest`.
+- **FBTcal widget** (`Sys/FbtWatch.cs`, csak olvas): mutex, driver, tartott póz, státusz-memória (FBTcal 1.2); parancsok névvel
+  ellátott eseményekkel (`Local\fbtcal_cmd_*`); VRChat-kalibráció az IK-debug sorokból; `--fbttest`.
+- **SlimeVR**: Drift oldal (Stay Aligned korrekció), felvételi segéd, töltési terv (`UsualSessionMin` / `UsualDrainPctH`).
+- **Mixtape**: csillagok, következőnek / Up next végére, Up next húzással rendezve.
+- **Gaze focus szemmel**: a szem saját utolsó mérése dönt; 0,1 s a szomszédon, 6 % a szélétől; 5 percenként naplózott várakozás.
+- **Mozgás** (Look > Motion: Full; `Ui.Ripple`, `Painter.GlowIn`): hullám a megnyomás pontjából, a felület saját színének
+  kivilágosított árnyalatával, a tartalom alatt, réteg nélkül; ikon-pattanás (`IconPop`); a megnyitott widget mögött az oldal
+  hátralép; felépüléskor a kártyák felúsznak (transzformációval), a csíkok feltöltődnek (`IntroFill`).
+- **Akku egy sorban** (`BatteryColumns`): az eszközök egymás mellett, mindegyik 1x1-es elrendezésben.
+- **Szövegek**: világnév az első részéig (`WorldShort`), barátok „+12” egészben, mappa szám nélkül ha nem fér, fotó címe előbb kisebb.
+- **Teljesítmény**: a teljesen nyitott nézet alatti oldal nem rajzolódik (`_coversFor`); levágott szövegek gyorsítótára
+  (`_cuts`), aknakereső-szövegek, óra-nézet sorai percenként, gördülő számjegyek betűi; a fotókártya egy képként tárolva
+  (`PhotoCardKept`), az aknakereső kis táblája sima négyzetekkel; `PushFade(opacity, bounds)`; a csempe kitöltése az ecset
+  átlátszóságával. Fő ciklus: `Application.DoEvents` csak ha van üzenet (`GetQueueStatus`), a fényautomatika delegáltja egyszer.
+  Új naplósor félóránként: `alloc 30 min:` (szálanként, típusonként).
+- **Eszközök**: `ORBIT_SNAP_ONLY=mine` (egy config-MÁSOLAT oldalai, nyomások, widgetenkénti költség / foglalás / rajzolás),
+  a perf eset rajzolási számlálói (`Painter.Stat*`), `ORBIT_PERF_WIDGETS=1`, `ORBIT_SNAP_FIT=1` a levágott szövegeket is listázza.
+
 ## 1.18.0 – fotógaléria az órán, SlimeVR, kamera, fekvő recenter, pontosabb szemkurzor (2026-10-24)
 
 - **VR Gallery adatai** (`Sys/VrGalleryData.cs`, csak olvasva, immutable – WAL-os adatbázis, a legújabb sorok késhetnek): világ,
