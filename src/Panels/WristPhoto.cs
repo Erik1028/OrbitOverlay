@@ -189,6 +189,8 @@ public sealed partial class WristPanel
 
     void PhotoDispose()
     {
+        foreach (var c in _phCards) c.Surf.Dispose();
+        _phCards.Clear();
         foreach (var b in new[] { _latest.Bmps, _memory.Bmps })
             for (int i = 0; i < b.Length; i++) { b[i].bmp?.Dispose(); b[i] = default; }
         GalleryDispose();
@@ -324,6 +326,7 @@ public sealed partial class WristPanel
         {
             1 => Fit(s, w, size, wt == FontWeight.Bold),
             2 => TFit(s, w),
+            3 => Ellipsize(s, w, size, wt, fam, WorldShort(s)),         // a world's name: cut to its first part, not mid-word
             _ => Ellipsize(s, w, size, wt, fam),
         };
         _phCut[key] = r;
@@ -438,12 +441,64 @@ public sealed partial class WristPanel
         using var set = UseSet(w.Type);
         var p = Newest;
         var bmp = PhotoBitmap(p);
-        _p.PushRoundedClip(r, CardRadius);
-        _p.ImagePart(bmp, r, PhotoCover(p.TW, p.TH, r));
-        if (w.W > 1 || w.H > 1) _p.FillGradient(r, 0x00000000, 0x14000000, 0xC0000000, 0, 90);      // the words' fade
-        _p.PopRoundedClip();
+        bool fade = w.W > 1 || w.H > 1;
+        if (!PhotoCardKept(r, bmp, p, fade)) PhotoCardDraw(r, bmp, p, fade);
         _p.Stroke(RectangleF.Inflate(r, -0.6f, -0.6f), 0x1AFFFFFF, Bento.EdgeWidth, CardRadius - 0.6f);
         (_halo, _haloCard) = (0, RectangleF.Empty);
+    }
+
+    // the photo in the card's rounded shape, its words' fade over it
+    void PhotoCardDraw(RectangleF r, ID2D1Bitmap bmp, PhotoWatcher.Photo p, bool fade)
+    {
+        _p.PushRoundedClip(r, CardRadius);
+        _p.ImagePart(bmp, r, PhotoCover(p.TW, p.TH, r));
+        if (fade) _p.FillGradient(r, 0x00000000, 0x14000000, 0xC0000000, 0, 90);      // the words' fade
+        _p.PopRoundedClip();
+    }
+
+    // ---- the photo card kept as one picture (11-27: next to Minesweeper the dearest card of Erik's face - a rounded clip's layer and
+    // the photo scaled high-quality cubic, every frame): drawn once into a picture of the card's size, each frame then one bitmap.
+    // Made again when the photo, the card's size, the fade or the scale changes - only in a frame with nothing pushed
+    // (Painter.BeginAside); till then, and when a size is not whole pixels, drawn as before. A few kept, the oldest let go.
+    sealed class PhotoCardPic { public Surface Surf; public ID2D1Bitmap Bmp; public float W, H, Scale; public bool Fade; public double Used; }
+    readonly List<PhotoCardPic> _phCards = new();
+
+    bool PhotoCardKept(RectangleF r, ID2D1Bitmap bmp, PhotoWatcher.Photo p, bool fade)
+    {
+        if (bmp == null) return false;
+        float s = _p.Scale;
+        PhotoCardPic k = null;
+        foreach (var c in _phCards)
+            if (ReferenceEquals(c.Bmp, bmp) && c.W == r.Width && c.H == r.Height && c.Fade == fade && c.Scale == s) { k = c; break; }
+        if (k == null)
+        {
+            float fw = r.Width * s, fh = r.Height * s;
+            int pw = (int)MathF.Round(fw), ph = (int)MathF.Round(fh);
+            if (pw < 8 || ph < 8 || pw > 2048 || ph > 2048 || MathF.Abs(pw - fw) > 0.01f || MathF.Abs(ph - fh) > 0.01f) return false;
+            // a picture of this size to draw into: one no longer wanted, else a new one (at most 4 - the oldest goes)
+            foreach (var c in _phCards) if (c.Surf.W == pw && c.Surf.H == ph && Clock.Now - c.Used > 1) { k = c; break; }
+            if (k == null)
+            {
+                if (_phCards.Count >= 4)
+                {
+                    var old = _phCards[0];
+                    foreach (var c in _phCards) if (c.Used < old.Used) old = c;
+                    old.Surf.Dispose();
+                    _phCards.Remove(old);
+                }
+                k = new PhotoCardPic { Surf = new Surface(_p.Gpu, pw, ph) };
+                _phCards.Add(k);
+            }
+            k.Bmp = null;
+            if (!_p.BeginAside(k.Surf.Bitmap)) return false;
+            _p.PushOffset(-r.X, -r.Y);
+            PhotoCardDraw(r, bmp, p, fade);
+            _p.EndAside();
+            (k.Bmp, k.W, k.H, k.Fade, k.Scale) = (bmp, r.Width, r.Height, fade, s);
+        }
+        k.Used = Clock.Now;
+        _p.Image(k.Surf.Bitmap, r);
+        return true;
     }
 
     void PhotoOrbit(RectangleF r, WatchWidget w, PanelData d, int id)
@@ -466,7 +521,12 @@ public sealed partial class WristPanel
                 by -= 22;
             }
             TextAt(words.Ago, x, by, iw + 2, 0xD9FFFFFF, SmallText, FontWeight.SemiBold);
-            if (p.World != null) TextAt(PhotoCut(p.World, iw, 20), x, by - 24, iw + 2, 0xFFFFFFFF, 20, FontWeight.SemiBold);
+            if (p.World != null)
+            {
+                // a long name a little smaller ("Lantern Harbor at Dusk" whole), then cut to its first part
+                float ws = MathF.Max(17, FitSize(p.World, iw, 20, FontWeight.SemiBold, null));
+                TextAt(PhotoCut(p.World, iw, ws, mode: 3), x, by - 24, iw + 2, 0xFFFFFFFF, ws, FontWeight.SemiBold);
+            }
         }
         else if (p.Years > 0) MemoryBadge(r, Words(_phwNew, p, Now));        // On this day's 1x1: how many years ago (WristMemory.cs)
         PhotoFlash(r, CardRadius);

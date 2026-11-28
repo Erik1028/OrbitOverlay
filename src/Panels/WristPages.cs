@@ -319,8 +319,11 @@ public sealed partial class WristPanel
         }
         bool compact = r.Height < 120;                    // a 6 x 4 one-row card (97 px)
         string world = string.IsNullOrEmpty(d.Room.World) ? "A world" : d.Room.World;
+        // a long name a little smaller, then cut to its first part ("The Black Cat"), not mid-word
         float ws = compact ? 18 : 20;
-        TextAt(Ellipsize(world, iw, ws, FontWeight.SemiBold), x, r.Y + (compact ? 50 : 62), iw + 2, Bento.Text, ws, FontWeight.SemiBold);
+        ws = MathF.Max(ws - 3, FitSize(world, iw, ws, FontWeight.SemiBold, null));
+        TextAt(Ellipsize(world, iw, ws, FontWeight.SemiBold, null, WorldShort(world)), x, r.Y + (compact ? 50 : 62), iw + 2, Bento.Text, ws,
+            FontWeight.SemiBold);
         float rad = compact ? 12 : 15, pitch = compact ? 18 : 23;
         float cy = r.Bottom - (compact ? 10 : 13) - rad;
         int shown = _roomOrder.Count;
@@ -683,11 +686,12 @@ public sealed partial class WristPanel
             var lv = BatteryLevel(ShownPct(b.pct));
             var bar = new RectangleF(cx - bw / 2, top, bw, bottom - top);
             _p.Fill(bar, Bento.Track, bw / 2);
-            float fh = MathF.Max(bw, bar.Height * Math.Clamp(b.pct, 0, 1));
+            float fh = MathF.Max(bw, bar.Height * Math.Clamp(b.pct, 0, 1) * IntroFill());      // (filling as the watch comes into view)
             if (b.pct > 0.005f) _p.Fill(new RectangleF(bar.X, bar.Bottom - fh, bw, fh), Bento.Level(lv, Bento.Ok), bw / 2);
             if (b.charging) _p.Icon(Bolt, new RectangleF(cx - 8, bar.Y + 1, 16, 16), BoltInk(Bento.Text), 12);
-            float ls = MathF.Max(14, FitSize(Bat(b.label), colW - 2, 15, FontWeight.SemiBold, null));
-            TextAt(Bat(b.label), cx - colW / 2, r.Bottom - 12, colW, ls >= 15 ? Sub : Bento.Badge ? Bento.Text : Theme.Mix(Sub, Bento.Text, 0.35f), ls,
+            // (centred under its bar: a name a little wider than its column - "HMD" - reaches into the gaps beside it)
+            float ls = MathF.Max(14, FitSize(Bat(b.label), colW + 6, 15, FontWeight.SemiBold, null));
+            TextAt(Bat(b.label), cx - colW / 2 - 4, r.Bottom - 12, colW + 8, ls >= 15 ? Sub : Bento.Badge ? Bento.Text : Theme.Mix(Sub, Bento.Text, 0.35f), ls,
                 FontWeight.SemiBold, TextAlignment.Center);
         }
     }

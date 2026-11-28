@@ -122,8 +122,12 @@ public sealed partial class WristPanel
     // Every opened view draws in the cards' colours: the accent for the frame numbers, the timer and the volume, purple for the
     // CPU, blue for memory, Bento.Track under every bar and slider, Ok / Warn / Bad from the same levels as the cards (the value's
     // text too); small headings are the cards' UPPERCASE 15 px captions, other text 17 px and up.
+    // the opened view whose card covers the whole page, opaque (DrawCustomFace leaves the page out under it); null: none does
+    WatchWidget _coversFor;
+
     void DrawDetail(PanelData d, List<WatchWidget> list)
     {
+        _coversFor = null;
         if (_open == null) return;
         list = FolderBehind(d, list);       // opened from a folder: the folder open under it, its widgets the list (WristFolder.cs)
         var k = list.Contains(_open) || ReferenceEquals(_open, _openTransient) ? WatchWidgets.Find(_open.Type) : null;
@@ -139,6 +143,7 @@ public sealed partial class WristPanel
         var target = WatchWidgets.CellRect(0, 0, WatchWidgets.Cols, WatchWidgets.Rows, false);
         var r = Lerp(WatchWidgets.Rect(_open, false, _grid), target, e);
         _p.Fill(r, Bento.Card, CardRadius);
+        if (!Theme.Cyber && Bento.Card >> 24 == 0xFF) _coversFor = _open;
         _p.Stroke(RectangleF.Inflate(r, -0.6f, -0.6f), Bento.Edge, Bento.EdgeWidth, CardRadius - 0.6f);
         if (Theme.Cyber) CyberUnfold(WatchWidgets.Rect(_open, false, _grid), target, e);     // brackets leading it (WristCyberFx.cs)
         _ui.Clickable("wcard", r, out _, out _);           // the card itself is not "beside"
@@ -153,7 +158,7 @@ public sealed partial class WristPanel
         bool own = _open.Color.HasValue && !Theme.Cyber;
         if (own) Bento.Use(LookOf(0, _open.Color.Value | 0xFF000000, 0, true, false, false));
         if (!LayoutTest) _p.PushClip(r);
-        if (ca < 0.999f) _p.PushFade(ca);
+        if (ca < 0.999f) _p.PushFade(ca, r);
         // the content of a view that does not grow with its card fades in after the card and rises the last few px into place
         bool rise = !grow && ca < 0.999f;
         if (rise) _p.PushOffset(0, 14 * (1 - ca) * (1 - ca));
@@ -317,6 +322,23 @@ public sealed partial class WristPanel
             BatteryRow(new RectangleF(c.X + i % cols * (cw + gapX), y0 + i / cols * ch, cw, ch), bats[i], Ui.Id("wdb", i), ts);
     }
 
+    // the opened clock's lines under the time - the week and day, the time in VR - made when the minute changes (they were a few new
+    // strings every frame its seconds rolled)
+    long _cdMinute = -1;
+    int _cdLang = -1;
+    DateTime? _cdSince;
+    bool _cdH24;
+    string _cdWeek, _cdVr;
+
+    void ClockLines(PanelData d, DateTime now, bool h24)
+    {
+        long minute = now.Ticks / TimeSpan.TicksPerMinute;
+        if (minute == _cdMinute && _cdLang == Lang.Version && _cdSince == d.VrSince && _cdH24 == h24) return;
+        (_cdMinute, _cdLang, _cdSince, _cdH24) = (minute, Lang.Version, d.VrSince, h24);
+        _cdWeek = Lang.F("Week {0} · day {1} of {2}", ISOWeek.GetWeekOfYear(now), now.DayOfYear, DateTime.IsLeapYear(now.Year) ? 366 : 365);
+        _cdVr = d.VrSince is { } since ? $"{SessionText(d)}  ·  {Lang.F("since {0}", ShortClock(since))}" : null;
+    }
+
     void ClockDetail(RectangleF c, PanelData d, DateTime now)
     {
         if (Theme.Cyber) { CyberClockDetail(c, d, now); return; }      // the HUD's own (WristCyberDetail.cs)
@@ -338,14 +360,13 @@ public sealed partial class WristPanel
         // a long date ("Október 15., csütörtök") gets smaller to fit whole, down to the 17 px floor, before anything is cut
         float ds = MathF.Max(SmallText, FitSize(_dateLine, w, 22, FontWeight.SemiBold, null));
         _p.Text(Ellipsize(_dateLine, w, ds, FontWeight.SemiBold), new RectangleF(x, top + 92, w, 32), Bento.Text, ds, FontWeight.SemiBold);
-        _p.Text(Ellipsize(Lang.F("Week {0} · day {1} of {2}", ISOWeek.GetWeekOfYear(now), now.DayOfYear, DateTime.IsLeapYear(now.Year) ? 366 : 365), w, SmallText,
-            FontWeight.Normal), new RectangleF(x, top + 126, w, 26), Sub, SmallText);
+        ClockLines(d, now, h24);
+        _p.Text(Ellipsize(_cdWeek, w, SmallText, FontWeight.Normal), new RectangleF(x, top + 126, w, 26), Sub, SmallText);
         float y = top + 176;
         if (d.VrSince is { } since)
         {
             CapText("IN VR", x, y + 16, w, Sub);
-            _p.Text(Ellipsize($"{SessionText(d)}  ·  {Lang.F("since {0}", ShortClock(since))}", w, 22, FontWeight.SemiBold), new RectangleF(x, y + 22, w, 32),
-                Bento.Text, 22, FontWeight.SemiBold);
+            _p.Text(Ellipsize(_cdVr, w, 22, FontWeight.SemiBold), new RectangleF(x, y + 22, w, 32), Bento.Text, 22, FontWeight.SemiBold);
             y += 66;
         }
         if (timing)

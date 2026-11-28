@@ -47,13 +47,22 @@ public sealed partial class WristPanel
         return c;
     }
 
+    // the game's time and mines left as text, made when they change (the face draws them every frame)
+    static int _mtSecs = -1, _mtLeft = int.MinValue;
+    static string _mtTime, _mtLeftText;
+
     static string MinesTime(double seconds)
     {
         int s = Math.Min(5999, (int)seconds);
-        return $"{s / 60}:{s % 60:00}";
+        if (s != _mtSecs) { _mtSecs = s; _mtTime = $"{s / 60}:{s % 60:00}"; }
+        return _mtTime;
     }
 
-    static string MinesLeftText(MinesGame g) => g.MinesLeft.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string MinesLeftText(MinesGame g)
+    {
+        if (g.MinesLeft != _mtLeft) { _mtLeft = g.MinesLeft; _mtLeftText = g.MinesLeft.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+        return _mtLeftText;
+    }
 
     int MinesBestOf(int level) => C.MinesBest is { } b && b.Length > level ? b[level] : 0;
 
@@ -288,13 +297,14 @@ public sealed partial class WristPanel
         if (pitch < 6)
         {
             // a hint of it (the 1x1): squares only - the hidden ones lighter than a tile (they are tiny), open ones dark, a flag's
-            // in the accent, a mine red
+            // in the accent, a mine red. Plain squares: a corner rounded by 0.8 px does not show on 2.7 px, and 81 rounded ones were
+            // the dearest thing on Erik's face (11-27: Minesweeper the slowest piece of 19 slow watch frames in a VR evening)
             uint hidden = Theme.Mix(Bento.Tile, Bento.Text, 0.2f);
             for (int i = 0; i < g.Cells; i++)
             {
                 var c = new RectangleF(b.X + i % g.W * pitch, b.Y + i / g.W * pitch, pitch - 0.8f, pitch - 0.8f);
                 bool mine = lost && g.IsMine(i) && !g.IsFlag(i);
-                _p.Fill(c, mine || i == g.Hit ? Bento.Bad : g.IsFlag(i) ? Bento.Accent : g.IsOpen(i) ? MiniOpen : hidden, 0.8f);
+                _p.Fill(c, mine || i == g.Hit ? Bento.Bad : g.IsFlag(i) ? Bento.Accent : g.IsOpen(i) ? MiniOpen : hidden);
             }
             return;
         }

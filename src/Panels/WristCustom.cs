@@ -90,15 +90,50 @@ public sealed partial class WristPanel
         string sh = shorter ?? Lang.Short(s);
         s = Lang.T(s);                     // cut in the language picked (its short form first, where it has one)
         if (string.IsNullOrEmpty(s) || _p.MeasureWidth(s, size, wt, family) <= maxW) return s;
-        if (sh != null && _p.MeasureWidth(s = sh, size, wt, family) <= maxW) return s;
-        int lo = 0, hi = s.Length - 1;
-        while (lo < hi)
+        // a text cut once is kept: the cut made new strings at every try, every frame (a notification's long line was 1.7 KB of garbage a
+        // frame, 11-17) - a new style or language starts the kept ones over
+        int ver = unchecked(Theme.Version * 397 + Lang.Version);
+        if (ver != _cutsFor || _cuts.Count > 256) { _cuts.Clear(); _cutsFor = ver; }
+        var key = (s, maxW, size, wt, family, sh);
+        if (_cuts.TryGetValue(key, out var kept)) return kept;
+        string cut;
+        if (sh != null && _p.MeasureWidth(sh, size, wt, family) <= maxW) cut = sh;
+        else
         {
-            int mid = (lo + hi + 1) / 2;
-            if (_p.MeasureWidth(s[..mid].TrimEnd() + "…", size, wt, family) <= maxW) lo = mid; else hi = mid - 1;
+            if (sh != null) s = sh;
+            int lo = 0, hi = s.Length - 1;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (_p.MeasureWidth(s[..mid].TrimEnd() + "…", size, wt, family) <= maxW) lo = mid; else hi = mid - 1;
+            }
+            if (lo > 0 && char.IsHighSurrogate(s[lo - 1])) lo--;
+            cut = s[..lo].TrimEnd() + "…";
         }
-        if (lo > 0 && char.IsHighSurrogate(s[lo - 1])) lo--;
-        return s[..lo].TrimEnd() + "…";
+        _cuts[key] = cut;
+        return cut;
+    }
+
+    readonly Dictionary<(string s, float w, float size, FontWeight wt, string fam, string sh), string> _cuts = new();
+    int _cutsFor = int.MinValue;
+
+    // a world's name to its first part where it has one - "The Black Cat – Midnight Rooftop Lounge (Extended)": "The Black Cat" -, the
+    // form a card cuts it to rather than mid-word ("The Black Cat – Midnight Rooft…", Erik 11-08: "az alap dizájnon még lehetne
+    // mit csiszolgatni"); null: none shorter. The last one kept (a world's name stays for minutes).
+    static readonly string[] WorldSeps = { " \u2013 ", " \u2014 ", " - ", " | ", " ~ ", ": ", " (", " [", " / " };
+    static string _wsIn, _wsOut;
+    internal static string WorldShort(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        if (s == _wsIn) return _wsOut;
+        int cut = s.Length;
+        foreach (var sep in WorldSeps)
+        {
+            int i = s.IndexOf(sep, StringComparison.Ordinal);
+            if (i >= 3 && i < cut) cut = i;
+        }
+        _wsIn = s;
+        return _wsOut = cut < s.Length ? s[..cut].TrimEnd() : null;
     }
 
     (bool has, string title, string artist, bool playing) MediaNow(PanelData d)
@@ -403,6 +438,27 @@ public sealed partial class WristPanel
         return Theme.WithAlpha(c, k);
     }
 
+    // The bars' part in the cascade: they fill from nothing as the watch comes into view (0..1 over ~0.5 s, a moment after their
+    // cards, there with the last of them; 1 at every other time - Intro runs only with Motion on Full)
+    float IntroFill()
+    {
+        double t = Clock.Now - _introStart;
+        if (t >= 0.62) return 1;
+        float k = (float)Math.Clamp((t - 0.1) / 0.5, 0, 1), u = 1 - k;
+        return 1 - u * u * u;
+    }
+
+    // A button's icon pops when the button goes on or off, or its icon changes (play / pause, a speaker's level): a little spring
+    // past its size and back; 1 at rest. own: only a change the button's own press made (a list's row: its button is another
+    // thing's after a scroll) - a tile's state is its own wherever the change came from.
+    float IconPop(string id, bool on, string icon, bool own)
+    {
+        string key = Ui.Id(id, "#ip");
+        bool flip = _ui.Flipped(key, on) | _ui.Swapped(key, icon);
+        if (flip && Ui.Ripples && (!own || _ui.PressedLately(id))) _ui.SpringFrom(key, 0.7f);
+        return _ui.HasSpring(key) ? _ui.Spring(key, 1, 420, 15) : 1;
+    }
+
     static float EaseOutBack(float t)
     {
         const float c1 = 1.5f, c3 = c1 + 1;
@@ -549,16 +605,26 @@ public sealed partial class WristPanel
         _slideOther = !sliding ? -1 : pos < cur ? (int)MathF.Floor(pos) : (int)MathF.Ceiling(pos);
         _ui.Inert = _open != null || sliding || _swiping;      // behind an opened widget (or while it slides) the watch is only a picture
         if (EditFolderOn(list)) _ui.Inert = true;             // the editor's folder over it (WristFolder.cs)
+        // an opened view all the way open, its card opaque over the whole page: the page under it is not drawn - nothing of it shows,
+        // and it was most of every frame of a live view (a list scrolling, a song's line moving). Its background, dots and the view are.
+        // (DrawDetail says whether its card covers; as the last frame left it, for the view it was drawn for)
+        bool covered = _open != null && ReferenceEquals(_coversFor, _open) && !_closing && !LayoutTest && _ui.SpringNow(OpenKey) >= 0.998f;
+        // an opened widget: the page behind it steps back a little as its card grows over it and comes forward again as it closes -
+        // depth, under the scrim (Erik 11-16: "még szebb animációkkal"; the spring is DrawDetail's, read as the last frame left it)
+        float back = _open != null && !covered && !Theme.Cyber && Motion.Any ? Math.Clamp(_ui.SpringNow(OpenKey), 0, 1) : 0;
+        bool stepped = back > 0.002f;
+        if (stepped) _p.PushScale(1 - 0.07f * back, TW / 2f, TH / 2f);
         if (sliding && !cards) _p.PushRoundedClip(new RectangleF(1, 1, TW - 2, TH - 2), Bento.PageRadius - 1);
         int p0 = (int)MathF.Floor(pos);
         for (int pi = p0; pi <= p0 + 1; pi++)
         {
             if (pi < 0 || pi >= count) continue;
             float ox = MathF.Round((pi - pos) * TW);
-            if (MathF.Abs(ox) >= TW) continue;
+            if (MathF.Abs(ox) >= TW || covered) continue;
             DrawPage(pi == cur ? list : PageList(pi), WatchPages.Grid(C, pi), ox, d, cards, muted, now, t, pi == cur && !sliding && _seenPage == cur);
         }
         if (sliding && !cards) _p.PopRoundedClip();
+        if (stepped) _p.PopScale();
         _ui.Inert = false;
         _big = false;
         if (count > 1) PageDots(count, pos, cards);
@@ -569,7 +635,7 @@ public sealed partial class WristPanel
         Spikes.Piece("watch: opened widget", dd0);
         _layoutSeen = true;
         _seenPage = cur;
-        WarmFaceDrawn(cur, d);                              // the warm-up leaves this page out while it stays so (WristWarm.cs)
+        if (!covered) WarmFaceDrawn(cur, d);                // the warm-up leaves this page out while it stays so (WristWarm.cs)
         _artFade = _notesSlide = _settled = false;          // a new cover / notification was taken by the cards drawn this frame
         if (t < 1.2) _ui.Animating = true;
     }
@@ -610,12 +676,16 @@ public sealed partial class WristPanel
             float p = (float)Math.Clamp((t - delay) / 0.32, 0, 1);
             float scale = pop * lift * (0.82f + 0.18f * EaseOutBack(p));
             float alpha = MathF.Min(1, p * 1.6f);
-            bool anim = scale < 0.999f || scale > 1.001f || alpha < 0.999f;
+            // (and rises the last few px into place as it grows: moved by the transform - its own shapes stay the kept ones, a rounded clip
+            // made again every frame of the rise was the cascade's garbage)
+            float rise = p < 1 ? 14 * (1 - p) * (1 - p) * (1 - p) : 0;
+            bool anim = scale < 0.999f || scale > 1.001f || alpha < 0.999f || rise > 0.01f;
             float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
             if (anim)
             {
+                if (rise > 0.01f) _p.PushOffset(0, rise);
                 _p.PushScale(scale, cx, cy);
-                if (alpha < 0.999f) _p.PushFade(alpha);
+                if (alpha < 0.999f) _p.PushFade(alpha, RectangleF.Inflate(r, 24, 24));      // (a layer the card's size, not the watch's)
             }
             // its look while it draws (a muted volume or microphone is the danger card, in the default look)
             // (Cyber: one look, the concept's - a widget's own Style / Color does not apply)
@@ -639,6 +709,8 @@ public sealed partial class WristPanel
             else if (!k.Button) CardBack(r, k, w, Bento.Cur, cards, danger);
             if (!Backgrounds)
             {
+                // pressed: a ripple from the laser (Ui.Ripple) - on the card, under what it shows (over it, it greyed the text)
+                _ui.Ripple(Ui.Id("wco", id), r, CardRadius, Theme.Mix(Bento.Cur.Fill0, Bento.Cur.Fill1, 0.5f));
                 CardTap(id, w, k, r);
                 Widget(i, id, w, k, r, d, now);
             }
@@ -650,6 +722,7 @@ public sealed partial class WristPanel
             {
                 if (alpha < 0.999f) _p.PopFade();
                 _p.PopScale();
+                if (rise > 0.01f) _p.PopScale();            // (the rise's offset)
             }
         }
     }
@@ -937,7 +1010,7 @@ public sealed partial class WristPanel
     void Meter(RectangleF bar, float frac, uint tint, string key)
     {
         if (Theme.Cyber) { CyberMeter(bar, frac, tint, key); return; }      // segments
-        float f = _ui.Spring(key, frac < 0 ? 0 : Math.Clamp(frac, 0, 1), 140, 20, 0.08f);
+        float f = _ui.Spring(key, frac < 0 ? 0 : Math.Clamp(frac, 0, 1), 140, 20, 0.08f) * IntroFill();
         float h = bar.Height;
         _p.Fill(bar, Bento.Track, h / 2);
         if (frac < 0 || f < 0.002f) return;
@@ -1034,13 +1107,24 @@ public sealed partial class WristPanel
 
     // Text that rolls when it changes: the digits that changed slide up and out while the new ones slide in.
     // Same length: only the changed characters move.
-    sealed class Roll { public string From = "", To = ""; public double Start = -10; }
+    // a value rolling from one text to another; while it rolls, its letters and where they go are worked out once (a roll's frames
+    // made a few strings a letter each - the opened clock's seconds rolled every second, 11-17)
+    sealed class Roll
+    {
+        public string From = "", To = "";
+        public double Start = -10;
+        public string[] ToCh, FromCh;              // each letter of To and From (the same length) as a string of its own
+        public float[] X, W;                       // where each letter of To starts, from the text's left; how wide its box is
+        public float Tw, Size = -1;                // the whole text's width; the size, weight and font it was measured in
+        public FontWeight Wt;
+        public string Fam;
+    }
     readonly Dictionary<string, Roll> _rolls = new();
 
     void RollText(string key, string s, RectangleF r, uint c, float size, FontWeight wt, string fam, TextAlignment al = TextAlignment.Center)
     {
         if (!_rolls.TryGetValue(key, out var ro)) _rolls[key] = ro = new Roll { From = s, To = s };
-        else if (ro.To != s) { ro.From = ro.To; ro.To = s; ro.Start = Clock.Now; }
+        else if (ro.To != s) { ro.From = ro.To; ro.To = s; ro.Start = Clock.Now; ro.Size = -1; }
         float t = (float)((Clock.Now - ro.Start) / 0.45);
         if (t >= 1 || ro.From == ro.To || Theme.Classic || !Motion.Full)      // rolling digits: Motion full only
         {
@@ -1055,20 +1139,34 @@ public sealed partial class WristPanel
         string from = ro.From;
         if (from.Length == s.Length)
         {
-            float tw = _p.MeasureWidth(s, size, wt, fam);
+            if (ro.Size != size || ro.Wt != wt || !ReferenceEquals(ro.Fam, fam) || ro.ToCh == null || ro.ToCh.Length != s.Length)
+            {
+                // (once a roll: its letters and their places)
+                int n = s.Length;
+                ro.ToCh = new string[n]; ro.FromCh = new string[n]; ro.X = new float[n]; ro.W = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    ro.ToCh[i] = s.Substring(i, 1);
+                    ro.FromCh[i] = from.Substring(i, 1);
+                    ro.X[i] = i == 0 ? 0 : _p.MeasureWidth(s[..i], size, wt, fam);
+                    ro.W[i] = _p.MeasureWidth(ro.ToCh[i], size, wt, fam) + 6;
+                }
+                ro.Tw = _p.MeasureWidth(s, size, wt, fam);
+                (ro.Size, ro.Wt, ro.Fam) = (size, wt, fam);
+            }
+            float tw = ro.Tw;
             float x0 = al == TextAlignment.Center ? r.X + (r.Width - tw) / 2 : al == TextAlignment.Trailing ? r.Right - tw : r.X;
             for (int i = 0; i < s.Length; i++)
             {
-                float x = x0 + (i == 0 ? 0 : _p.MeasureWidth(s[..i], size, wt, fam));
-                float cw = _p.MeasureWidth(s.Substring(i, 1), size, wt, fam) + 6;
+                float x = x0 + ro.X[i], cw = ro.W[i];
                 if (s[i] == from[i])
                 {
-                    _p.Text(s.Substring(i, 1), new RectangleF(x, r.Y, cw, r.Height), c, size, wt, TextAlignment.Leading, ParagraphAlignment.Center, fam);
+                    _p.Text(ro.ToCh[i], new RectangleF(x, r.Y, cw, r.Height), c, size, wt, TextAlignment.Leading, ParagraphAlignment.Center, fam);
                     continue;
                 }
-                _p.Text(from.Substring(i, 1), new RectangleF(x, r.Y - lift * e, cw, r.Height), Theme.WithAlpha(c, 1 - a),
+                _p.Text(ro.FromCh[i], new RectangleF(x, r.Y - lift * e, cw, r.Height), Theme.WithAlpha(c, 1 - a),
                     size, wt, TextAlignment.Leading, ParagraphAlignment.Center, fam);
-                _p.Text(s.Substring(i, 1), new RectangleF(x, r.Y + lift * (1 - e), cw, r.Height), Theme.WithAlpha(c, a),
+                _p.Text(ro.ToCh[i], new RectangleF(x, r.Y + lift * (1 - e), cw, r.Height), Theme.WithAlpha(c, a),
                     size, wt, TextAlignment.Leading, ParagraphAlignment.Center, fam);
             }
         }
@@ -1103,6 +1201,9 @@ public sealed partial class WristPanel
         _p.Fill(b, bg, rad);
         if (!circle && a < 1 && Bento.Edge != 0) _p.Stroke(RectangleF.Inflate(b, -0.6f, -0.6f), Theme.WithAlpha(Bento.Edge, 1 - a), Bento.EdgeWidth, rad);
         uint fg = !enabled ? Bento.Faint : Theme.Mix(Bento.Text, accentFill ? Bento.OnAccent : OnColor(onFill), a);
+        if (enabled) _ui.Ripple(id, b, rad, bg, 0.2f);
+        float ip = icon == null ? 1 : IconPop(id, on, icon, true);
+        bool popped = MathF.Abs(ip - 1) > 0.003f;
         // a label is mixed case: 17 px and up (the size it springs to while held included)
         float ls = MathF.Min(18, MathF.Max(SmallText, r.Height * 0.3f));
         if (!string.IsNullOrEmpty(label) && icon != null)
@@ -1116,10 +1217,17 @@ public sealed partial class WristPanel
                 total = iconSize + 8 + tw;
             }
             float x = b.X + (b.Width - total) / 2;
+            if (popped) _p.PushScale(ip, x + iconSize / 2, b.Y + b.Height / 2);
             _p.Icon(icon, new RectangleF(x, b.Y, iconSize, b.Height), fg, iconSize);
+            if (popped) _p.PopScale();
             _p.Text(label, new RectangleF(x + iconSize + 8, b.Y, tw + 4, b.Height), fg, ls, FontWeight.SemiBold);
         }
-        else if (icon != null) _p.Icon(icon, b, fg, MathF.Round(iconSize * s));
+        else if (icon != null)
+        {
+            if (popped) _p.PushScale(ip, b.X + b.Width / 2, b.Y + b.Height / 2);
+            _p.Icon(icon, b, fg, MathF.Round(iconSize * s));
+            if (popped) _p.PopScale();
+        }
         else if (label != null)
             _p.Text(Ellipsize(label, b.Width - 12, ls, FontWeight.SemiBold), b, fg, ls, FontWeight.SemiBold, TextAlignment.Center);
         return click;
@@ -1162,10 +1270,8 @@ public sealed partial class WristPanel
         }
         if (a > 0 && a < 1)
         {
-            // half-way: the on fill over the off look (a layer only while it changes - the gradient's brush stays the cached one)
-            _p.PushFade(a);
-            _p.FillGradient(r, L.On0, L.On1, CardRadius, L.Angle, L.Span);
-            _p.PopFade();
+            // half-way: the on fill over the off look, at the brush's opacity (no layer; the gradient's brush stays the cached one)
+            _p.FillGradient(r, L.On0, L.On1, CardRadius, L.Angle, L.Span, a);
         }
         if (a < 1 && !full && L.OffBorder != 0)
         {
@@ -1176,6 +1282,9 @@ public sealed partial class WristPanel
         if (grey > 0) fg = grey == 2 ? L.WarnInk : Theme.Mix(L.OffText, L.Off0, 0.55f);
         var lw = a > 0.5f ? FontWeight.Bold : FontWeight.SemiBold;
         float pad = PadX(r);
+        _ui.Ripple(id, r, CardRadius, Theme.Mix(Theme.Mix(L.Off0, L.Off1, 0.5f), Theme.Mix(L.On0, L.On1, 0.5f), a), 0.18f);
+        float ip = icon == null ? 1 : IconPop(id, on, icon, false);
+        bool popped = MathF.Abs(ip - 1) > 0.003f;
         bool check = a > 0 && L.Check;
         if (check)
         {
@@ -1188,7 +1297,9 @@ public sealed partial class WristPanel
         if (wide)
         {
             const float ic = 22;
+            if (popped) _p.PushScale(ip, r.X + pad + ic / 2, r.Y + r.Height / 2);
             if (icon != null) _p.Icon(icon, new RectangleF(r.X + pad - 2, r.Y, ic + 4, r.Height), fg, ic);
+            if (popped) _p.PopScale();
             float lx = r.X + pad + (icon != null ? ic + 10 : 0), room = r.Right - pad - lx - (check ? 26 : 0);
             float ls = MathF.Max(15, FitSize(label, room, SmallText, lw, null));
             _p.Text(Ellipsize(label, room, ls, lw), new RectangleF(lx, r.Y, room + 2, r.Height), fg, ls, lw);
@@ -1196,7 +1307,9 @@ public sealed partial class WristPanel
         else
         {
             const float ic = 24;
+            if (popped) _p.PushScale(ip, r.X + pad + ic / 2, r.Y + 12 + ic / 2);
             if (icon != null) _p.Icon(icon, new RectangleF(r.X + pad - 2, r.Y + 10, ic + 4, ic + 4), fg, ic);
+            if (popped) _p.PopScale();
             float iw = r.Width - 2 * pad;
             float ls = MathF.Max(15, FitSize(label, iw, SmallText, lw, null));
             TextAt(Ellipsize(label, iw, ls, lw), r.X + pad, r.Bottom - 15, iw + 2, fg, ls, lw);
@@ -1903,6 +2016,7 @@ public sealed partial class WristPanel
             Meter(line, b.pct, Bento.Level(lv, Bento.Ok), Ui.Id("wbt", id * 8));
             return;
         }
+        if (w.H == 1 && bats.Count > 0) { BatteryColumns(r, bats, id); return; }
         Caption(r, iw, CapBatteries);
         if (bats.Count == 0)
         {
@@ -1924,6 +2038,33 @@ public sealed partial class WristPanel
         int style = !big ? 0 : cw >= 120 ? 1 : ch >= 44 ? 2 : 0;
         for (int j = 0; j < n; j++)
             BatteryCell(new RectangleF(area.X + j % cols * (cw + gapX), area.Y + j / cols * ch, cw, ch), bats[pick[j]], Ui.Id("wbt", id * 8 + j), style);
+    }
+
+    // A one-row card (2x1 and wider; Erik 11-28 "akku-kártyák rendbetétele": "⚡R ❗ 18%  TRK×6 44%" in caption-sized type, half the
+    // card empty under it): the emptiest ones side by side, each laid out as the 1x1 is - which one in the caption row (a bolt in front
+    // while charging), its percentage as big as a 1x1's value (amber / red when low; on a coloured card a badge beside it), its line
+    // along the bottom. As many as fit, 78 px or more each.
+    void BatteryColumns(RectangleF r, List<(string label, float pct, bool charging)> bats, int id)
+    {
+        const float gapX = 16;
+        float pad = PadX(r), iw = r.Width - 2 * pad;
+        int fit = Math.Max(1, (int)((iw + gapX) / (78 + gapX)));
+        var pick = PickBatteries(bats, Math.Min(fit, 8));
+        int n = pick.Count;
+        float cw = (iw - (n - 1) * gapX) / n;
+        for (int j = 0; j < n; j++)
+        {
+            var b = bats[pick[j]];
+            float x = r.X + pad + j * (cw + gapX);
+            int shown = ShownPct(b.pct);
+            var lv = BatteryLevel(shown);
+            DeviceName(x, r.Y + CapBase, Upper(Bat(b.label)), b.charging, cw, true);
+            string pct = Pct(shown);
+            float dw = lv != StatLevel.Ok && Bento.Badge ? DotW : 0, vs = HeroFit(pct, null, cw - dw).vs;
+            float vw = ValueText(x, r.Y + SBase, pct, vs, Bento.Level(lv, Bento.Text), null);
+            if (dw > 0) StatusDot(x + vw + 11, r.Y + SBase - vs * DigitH / 2, lv);
+            Meter(new RectangleF(x, r.Bottom - 16, cw, 4), b.pct, Bento.Level(lv, Bento.Ok), Ui.Id("wbt", id * 8 + j));
+        }
     }
 
     // a device on a card: its name (UPPERCASE grey; a bolt in front while charging) and its percentage (red / amber when low)
@@ -2078,7 +2219,7 @@ public sealed partial class WristPanel
         {
             // the world as the note; how many big, the friends among them (green) or what it is beside it
             string cap = n < 0 ? (d.Room?.LogFound == false ? "no VRChat" : "not in a world") : n == 1 ? "person here" : "people here";
-            CaptionRow(r, n < 0 ? null : d.Room.World, CapRoom);
+            CaptionRow(r, n < 0 ? null : d.Room.World, CapRoom, noteShort: n < 0 ? null : WorldShort(d.Room.World));
             float vw = ValueUnit(r.X + pad, r.Y + MBase, 90, value, null, 40, 24, vc);
             float lx = r.X + pad + vw + 12, room = r.Right - pad - lx;
             string line = f > 0 ? _roomNames : cap;

@@ -208,10 +208,17 @@ public sealed partial class WristPanel
         int n = Known(kids);
         if (Theme.Cyber) { CyberFolder(r, w, kids, n, d); return; }
         float pad = PadX(r), iw = r.Width - 2 * pad;
-        string count = n > 0 ? FolderNum(n) : null;
+        string count = n > 0 ? FolderNum(n) : null, name = WatchFolders.Name(w);
         float nw = count == null ? 0 : _p.MeasureWidth(count, SmallText, FontWeight.SemiBold);
+        // the count only beside a name it leaves whole: "FOLDER" rather than "FOLD… 7" on a 1x1 (Erik's page 11-08) - its icons and
+        // their "+2" tell how many
+        if (nw > 0)
+        {
+            float full = _p.MeasureTracked(Upper(name), CapSize, FontWeight.SemiBold, CapTrack);
+            if (full > iw - nw - 10 && full <= iw) { count = null; nw = 0; }
+        }
         float capW = nw > 0 ? iw - nw - 10 : iw;
-        CapText(FCutCaps(WatchFolders.Name(w), capW), r.X + pad, r.Y + CapBase, capW, Bento.Cap);
+        CapText(FCutCaps(name, capW), r.X + pad, r.Y + CapBase, capW, Bento.Cap);
         if (nw > 0) TextAt(count, r.Right - pad - nw, r.Y + CapBase, nw + 2, Sub, SmallText, FontWeight.SemiBold);
         var a = RectangleF.FromLTRB(r.X + pad, r.Y + 36, r.Right - pad, r.Bottom - 11);
         if (n == 0) { _p.Icon(WatchFolders.Icon, a, Bento.Faint, MathF.Round(MathF.Min(a.Height, a.Width) * 0.6f)); return; }

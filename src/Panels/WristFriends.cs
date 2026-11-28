@@ -196,9 +196,18 @@ public sealed partial class WristPanel
             float rad = _big ? 15 : 13, pitch = _big ? 23 : 19, cy = by - rad + 3;
             bool names = _big && room >= 190;
             int fit = Math.Max(1, (int)((room - (names ? 110 : 30) - 2 * rad) / pitch) + 1), shown = Math.Min(n, Math.Min(fit, 6));
+            // how many more after the initials, whole: "+12 more", or "+12" - one initial fewer rather than "+1…" (Erik's page 11-08)
+            string more = names ? _frNames : null;
+            while (!names && n > shown)
+            {
+                float left = r.Right - pad - (lx + 2 * rad + (shown - 1) * pitch + 10);
+                string m = MoreText(n - shown), plus = MorePlus(n - shown);
+                if (_p.MeasureWidth(m, SmallText, FontWeight.SemiBold) <= left) { more = m; break; }
+                if (_p.MeasureWidth(plus, SmallText, FontWeight.SemiBold) <= left || shown == 1) { more = plus; break; }
+                shown--;
+            }
             for (int i = 0; i < shown; i++) Avatar(lx + rad + i * pitch, cy, rad, _frRows[i].Name, _frRows[i].Here);
             float tx = lx + 2 * rad + (shown - 1) * pitch + 10, tr = r.Right - pad - tx;
-            string more = names ? _frNames : n > shown ? MoreText(n - shown) : null;
             if (more != null && tr > 24)
                 TextAt(FrCut(more, tr, SmallText, FontWeight.SemiBold), tx, cy + 6, tr + 2, Sub, SmallText, FontWeight.SemiBold);
             return;
@@ -261,6 +270,14 @@ public sealed partial class WristPanel
     // "+3 more", made once per number
     readonly Dictionary<int, string> _moreText = new();
     int _moreLang = -1;
+    // "+12", made once a number
+    readonly Dictionary<int, string> _morePlus = new();
+    string MorePlus(int n)
+    {
+        if (!_morePlus.TryGetValue(n, out var s)) _morePlus[n] = s = "+" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return s;
+    }
+
     string MoreText(int n)
     {
         if (_moreLang != Lang.Version) { _moreText.Clear(); _moreLang = Lang.Version; }

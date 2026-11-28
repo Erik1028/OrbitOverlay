@@ -121,6 +121,9 @@ public sealed partial class Ui
     {
         _anim.Clear();
         _springs.Clear();
+        _was.Clear();
+        _wasText.Clear();
+        _rpId = null;
         _cyAt.Clear();
         _lastBegin = 0;
         _lastHot = -2;
@@ -128,6 +131,14 @@ public sealed partial class Ui
 
     public void End()
     {
+        // the control this frame's press went to (the last one drawn under it): its ripple starts where the laser is
+        if (Pressed && _active != null)
+        {
+            _pressId = _active;
+            _pressAt = Clock.Now;
+            if (Ripples) { _rpId = _active; _rpAt = _pressAt; _rpUp = -1; _rpPos = Mouse; Animating = true; }
+        }
+        else if (_rpId != null && _rpUp < 0 && !(Down && _active == _rpId)) { _rpUp = Clock.Now; Animating = true; }     // let go: it fades
         if (!Down && !Pressed) _active = null;
         // what the pointer is over in the frame just drawn (pointer leave, panel reopen, list refresh)
         _lastHot = -1;
@@ -201,7 +212,73 @@ public sealed partial class Ui
     {
         _active = null;
         Pressed = Released = false;
+        _rpId = null;                   // (and no ripple on the card it began on)
     }
+
+    // ---- the press ripple (the modern look; Erik 11-16: "még szebb animációkkal", "legyen igazán kifinomult és jól optimalizált"): a
+    // soft light disc growing out of where the laser pressed a control - as long as the trigger is held it stays (a held card stays
+    // lit), let go it fades as it grows on; a quick tap shows it a moment first. One at a time: the control the press went to (End)
+    // draws it over its own fill - Ripple, called by the control with its shape - inside that shape, without a layer (Painter.GlowIn).
+    // Frames only while it moves: held and grown it is still. Decoration: only with Look > Motion on Full; not in the retro styles or
+    // Cyber (their own press looks), not in --snapshot's pictures (Motion.Still: the same picture every run).
+    string _rpId, _pressId;
+    double _rpAt, _rpUp = -1, _pressAt = -100;
+    Vector2 _rpPos;
+    public const float RippleGrow = 0.42f, RippleFade = 0.36f, RippleShown = 0.12f;
+    public static bool Ripples => Motion.Full && !Motion.Still && !Theme.Classic && !Theme.Cyber;
+
+    // surface: the control's own colour under it. The ripple is that colour lifted toward white - light added in the card's own hue
+    // (a mint glow on a green card, a pale gold one on amber), never a darker film: the text's colour as the ink (11-16) laid a muddy
+    // shade over Erik's bright solid and two-tone cards. A brighter card takes a little more of it to show.
+    public void Ripple(string id, RectangleF shape, float radius, uint surface, float strength = 0.16f)
+    {
+        if (_rpId == null || _rpId != id) return;
+        if (!Ripples) { _rpId = null; return; }
+        double now = Clock.Now, t = now - _rpAt;
+        float fade = 0;
+        if (_rpUp >= 0)
+        {
+            fade = (float)((now - Math.Max(_rpUp, _rpAt + RippleShown)) / RippleFade);
+            if (fade >= 1) { _rpId = null; return; }
+            fade = MathF.Max(0, fade);
+        }
+        float g = (float)Math.Min(1, t / RippleGrow), u = 1 - g, grow = 1 - u * u * u;       // out fast, slowing
+        float into = (float)Math.Min(1, t / 0.05), v = 1 - fade;                              // (no pop as it starts)
+        if (g < 1 || _rpUp >= 0) Animating = true;
+        // as far as the shape's farthest corner from the press (its soft rim past it)
+        float fx = MathF.Max(_rpPos.X - shape.Left, shape.Right - _rpPos.X), fy = MathF.Max(_rpPos.Y - shape.Top, shape.Bottom - _rpPos.Y);
+        float full = MathF.Sqrt(fx * fx + fy * fy) * 1.5f;
+        float rad = 10 + (full - 10) * grow;
+        surface |= 0xFF000000;
+        uint ink = Theme.Mix(surface, 0xFFFFFFFF, 0.65f);
+        float s = strength * (0.8f + 0.7f * Theme.Luma(surface));
+        P.GlowIn(shape, MathF.Max(0, MathF.Min(radius, MathF.Min(shape.Width, shape.Height) / 2)), _rpPos.X, _rpPos.Y, rad, ink,
+            s * into * v * v);
+    }
+
+    // the control was pressed within the last 'seconds' (a change it made itself, not one that came from elsewhere)
+    public bool PressedLately(string id, double seconds = 1.2) => _pressId != null && _pressId == id && Clock.Now - _pressAt <= seconds;
+
+    // A state seen to change since the frame before - false the first time it is seen, and after ResetAnimations
+    readonly Dictionary<string, bool> _was = new();
+    readonly Dictionary<string, string> _wasText = new();
+
+    public bool Flipped(string id, bool value)
+    {
+        bool had = _was.TryGetValue(id, out bool was);
+        if (!had || was != value) _was[id] = value;
+        return had && was != value;
+    }
+
+    public bool Swapped(string id, string value)
+    {
+        bool had = _wasText.TryGetValue(id, out var was);
+        if (!had || was != value) _wasText[id] = value;
+        return had && was != value;
+    }
+
+    // a spring's value now, without moving it (fallback: it has none)
+    public float SpringNow(string id, float fallback = 0) => _springs.TryGetValue(id, out var s) ? s.x : fallback;
 
     // a press-and-release area without a look of its own (the caller draws it); held = pressed right now
     public bool Clickable(string id, RectangleF r, out bool hover, out bool held) => Behave(id, r, out hover, out held);
@@ -261,6 +338,7 @@ public sealed partial class Ui
         if (a < 0.99f) P.Stroke(rr, Theme.WithAlpha(Theme.Mix(Theme.Border, Theme.Accent, 0.5f * h), 1 - a), 1, 8);
         if (Theme.Cyber && enabled && a < 0.5f) CyberHover(rr, h);      // Cyber: a cyan outline, the corner marks closing in (UiCyber.cs)
         uint fg = !enabled ? Theme.Faint : Theme.Mix(Theme.Text, Theme.OnAccent, a);
+        if (enabled) Ripple(id, rr, 8, bg, 0.18f);
         if (icon != null && !string.IsNullOrEmpty(label))
         {
             float tw = P.MeasureWidth(label, fontSize, FontWeight.SemiBold);
@@ -308,6 +386,7 @@ public sealed partial class Ui
         float h = Anim(K(id, "#h"), hover && enabled ? 1 : 0, 18);
         float k = Anim(K(id, "#k"), value ? 1 : 0, 14);
         if (h > 0) P.Fill(r, Theme.WithAlpha(0x0FFFFFFF, h), 8);
+        if (enabled) Ripple(id, r, 8, Theme.Panel2, 0.12f);
         float sw = 46, sh = 26;
         var track = new RectangleF(r.Right - sw - 10, r.Y + (r.Height - sh) / 2, sw, sh);
         P.Fill(track, enabled ? Theme.Mix(Theme.Panel3, Theme.Accent, k) : Theme.Panel3, sh / 2);

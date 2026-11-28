@@ -357,8 +357,11 @@ public sealed class Painter : IDisposable
     }
 
     // a bitmap at whole-pixel magnification, no smoothing
-    public void ImageNearest(ID2D1Bitmap bmp, RectangleF dst) =>
+    public void ImageNearest(ID2D1Bitmap bmp, RectangleF dst)
+    {
+        StatBitmap++;
         Dc.DrawBitmap(bmp, Raw(dst), 1, Vortice.Direct2D1.BitmapInterpolationMode.NearestNeighbor, null);
+    }
 
     public void Begin(ID2D1Image target, uint clear, float scale = 1)
     {
@@ -427,9 +430,14 @@ public sealed class Painter : IDisposable
 
     ID2D1SolidColorBrush Brush(uint c) => RawBrush(Theme.Skin(c));
 
+    // What has been drawn so far, for the tools (a page's cost on a PC under load is not its milliseconds: these do not swing):
+    // plain-colour primitives and texts, gradient fills, layers (the costly ones: a fade, a rounded clip), bitmaps
+    public int StatSolid, StatGrad, StatLayer, StatBitmap;
+
     // the brush in exactly this colour (no style's colour map)
     ID2D1SolidColorBrush RawBrush(uint c)
     {
+        StatSolid++;
         if (_brush == null) { _brush = Dc.CreateSolidColorBrush(ToColor(c)); _brushColor = c; }
         else if (c != _brushColor) { _brush.Color = ToColor(c); _brushColor = c; }
         return _brush;
@@ -680,14 +688,20 @@ public sealed class Painter : IDisposable
     public void FillGradient(RectangleF r, uint c0, uint c1, float radius, float angleDeg = 90, float span = 1) =>
         Gradient(r, c0, c1, c1, 2, radius, angleDeg, span);
 
+    // the same at an opacity (a fill easing in over another): the brush's own opacity for this fill - no layer
+    public void FillGradient(RectangleF r, uint c0, uint c1, float radius, float angleDeg, float span, float opacity) =>
+        Gradient(r, c0, c1, c1, 2, radius, angleDeg, span, opacity);
+
     // three stops: a, b half-way, c
     public void FillGradient(RectangleF r, uint a, uint b, uint c, float radius, float angleDeg = 90, float span = 1) =>
         Gradient(r, a, b, c, 3, radius, angleDeg, span);
 
-    void Gradient(RectangleF r, uint a, uint b, uint c, int n, float radius, float angleDeg, float span)
+    void Gradient(RectangleF r, uint a, uint b, uint c, int n, float radius, float angleDeg, float span, float opacity = 1)
     {
         if (Theme.Classic || PixelMode) { Fill(r, a); return; }
-        if (a == b && (n == 2 || b == c)) { Fill(r, a, radius); return; }       // flat: the solid brush
+        if (opacity <= 0.002f) return;
+        if (a == b && (n == 2 || b == c)) { Fill(r, opacity < 1 ? Theme.WithAlpha(a, opacity) : a, radius); return; }       // flat: the solid brush
+        StatGrad++;
         if (Theme.Cyber && radius > 0)
         {
             var (tl, br) = CyberHud.Cuts(r, radius);
@@ -697,15 +711,61 @@ public sealed class Painter : IDisposable
                 var geo = CutGeo(r.Width, r.Height, tl, 0, br, 0);
                 var old = Dc.Transform;
                 Dc.Transform = Matrix3x2.CreateTranslation(r.X, r.Y) * old;
-                Dc.FillGeometry(geo, Place(GradBrush(a, b, c, n), new RectangleF(0, 0, r.Width, r.Height), angleDeg, span));
+                var cb = Place(GradBrush(a, b, c, n), new RectangleF(0, 0, r.Width, r.Height), angleDeg, span);
+                if (opacity < 1) cb.Opacity = opacity;
+                Dc.FillGeometry(geo, cb);
+                if (opacity < 1) cb.Opacity = 1;             // (the brush is kept and shared)
                 Dc.Transform = old;
                 return;
             }
             radius = 0;
         }
         var brush = Place(GradBrush(a, b, c, n), r, angleDeg, span);
+        if (opacity < 1) brush.Opacity = opacity;
         if (radius > 0) Dc.FillRoundedRectangle(new RoundedRectangle(r, radius, radius), brush);
         else Dc.FillRectangle(Raw(r), brush);
+        if (opacity < 1) brush.Opacity = 1;                  // (the brush is kept and shared)
+    }
+
+    // A soft disc inside a rounded shape: its colour whole to 45 % of its radius, fading to nothing at its rim, nothing of it outside the
+    // shape (the press ripple's: Ui.Ripple). No layer: the shape itself is filled with the disc's brush, clear past its rim - or only
+    // the disc while it stays clear of the shape's corners. One brush a colour, kept; its place, size and strength are set as it is
+    // drawn - nothing is made per frame. Not in the retro styles.
+    readonly Dictionary<uint, ID2D1RadialGradientBrush> _glows = new();
+
+    public void GlowIn(RectangleF shape, float radius, float cx, float cy, float rad, uint c, float opacity)
+    {
+        if (Theme.Classic || PixelMode || opacity <= 0.002f || rad <= 0.5f || shape.Width <= 0 || shape.Height <= 0) return;
+        uint key = c | 0xFF000000;
+        if (!_glows.TryGetValue(key, out var br))
+        {
+            if (_glows.Count >= 8) DropGlows();
+            var full = ToColor(key);
+            var clear = new Color4(full.R, full.G, full.B, 0);
+            using var stops = Dc.CreateGradientStopCollection(
+                new[] { new GradientStop(0, full), new GradientStop(0.45f, full), new GradientStop(1, clear) }, ExtendMode.Clamp);
+            br = Dc.CreateRadialGradientBrush(new RadialGradientBrushProperties
+            {
+                Center = Vector2.Zero, GradientOriginOffset = Vector2.Zero, RadiusX = 1, RadiusY = 1,
+            }, stops);
+            _glows[key] = br;
+        }
+        br.Center = new Vector2(cx, cy);
+        br.RadiusX = br.RadiusY = rad;
+        br.Opacity = Math.Clamp(opacity, 0, 1);
+        StatGrad++;
+        // (a corner's arc reaches no further in than 0.3 of its radius: a disc clear of that band is inside the shape)
+        float m = radius * 0.3f + 0.5f;
+        if (cx - rad >= shape.Left + m && cx + rad <= shape.Right - m && cy - rad >= shape.Top + m && cy + rad <= shape.Bottom - m)
+            Dc.FillEllipse(new Ellipse(new Vector2(cx, cy), rad, rad), br);
+        else if (radius > 0) Dc.FillRoundedRectangle(new RoundedRectangle(shape, radius, radius), br);
+        else Dc.FillRectangle(Raw(shape), br);
+    }
+
+    void DropGlows()
+    {
+        foreach (var g in _glows.Values) g.Dispose();
+        _glows.Clear();
     }
 
     // a disc filled with c0 -> c1 laid over 'area' the way FillGradient lays it there: on that card it matches the pixels under it.
@@ -952,9 +1012,25 @@ public sealed class Painter : IDisposable
     // everything until PopFade at this opacity (a layer: only while something animates)
     public void PushFade(float opacity)
     {
+        StatLayer++;
         Dc.PushLayer(new LayerParameters1
         {
             ContentBounds = new Vortice.RawRectF(-100000, -100000, 100000, 100000),
+            MaskAntialiasMode = AntialiasMode.PerPrimitive,
+            MaskTransform = Matrix3x2.Identity,
+            Opacity = Math.Clamp(opacity, 0, 1),
+        }, null);
+        _fades++;
+    }
+
+    // the same, its layer no bigger than 'bounds' (in what is drawn's units; anything drawn outside them is cut off): a card fading in
+    // takes a picture of its own size, not the whole panel's
+    public void PushFade(float opacity, RectangleF bounds)
+    {
+        StatLayer++;
+        Dc.PushLayer(new LayerParameters1
+        {
+            ContentBounds = Raw(bounds),
             MaskAntialiasMode = AntialiasMode.PerPrimitive,
             MaskTransform = Matrix3x2.Identity,
             Opacity = Math.Clamp(opacity, 0, 1),
@@ -1475,13 +1551,19 @@ public sealed class Painter : IDisposable
                 new BitmapProperties(new Vortice.DCommon.PixelFormat(Vortice.DXGI.Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
     }
 
-    public void Image(ID2D1Bitmap bmp, RectangleF dst, float opacity = 1) =>
+    public void Image(ID2D1Bitmap bmp, RectangleF dst, float opacity = 1)
+    {
+        StatBitmap++;
         Dc.DrawBitmap(bmp, Raw(dst), opacity, Vortice.Direct2D1.BitmapInterpolationMode.Linear, null);
+    }
 
     // a part of a bitmap (src, in its pixels) scaled into dst well: a high-quality cubic, which first scales a big picture down
     // (a photo at a third of its size, on the watch: no shimmer, no jagged edges)
-    public void ImagePart(ID2D1Bitmap bmp, RectangleF dst, RectangleF src, float opacity = 1) =>
+    public void ImagePart(ID2D1Bitmap bmp, RectangleF dst, RectangleF src, float opacity = 1)
+    {
+        StatBitmap++;
         Dc.DrawBitmap(bmp, Raw(dst), opacity, InterpolationMode.HighQualityCubic, Raw(src), null);
+    }
 
     readonly Stack<ID2D1Geometry> _layers = new();
 
@@ -1500,6 +1582,7 @@ public sealed class Painter : IDisposable
             if (_clipGeos.Count >= 64 && _layers.Count == 0) DropClipGeos();
             _clipGeos[key] = geo = ClipGeo(r, radius, cut);
         }
+        StatLayer++;
         Dc.PushLayer(new LayerParameters1
         {
             ContentBounds = new Vortice.RawRectF(-100000, -100000, 100000, 100000),
@@ -1625,6 +1708,7 @@ public sealed class Painter : IDisposable
         foreach (var d in _dashes.Values) d.Dispose();
         _dashes.Clear();
         DropGradients();
+        DropGlows();
         DropSquircles();
         DropCuts();
         DropShapes();
