@@ -136,7 +136,7 @@ static partial class Tools
         using var wrist = new WristPanel(gpu, painter, cfg);
         wrist.Mic.Fake = true;                          // never the real microphone: a tap flips a made-up one
         wrist.Mic.Present = true;
-        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "pages") return PagesRun(wrist, data, cfg, painter, gpu, dir, null, null, null);
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") is "pages" or "mine") return PagesRun(wrist, data, cfg, painter, gpu, dir, null, null, null);
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "mixer") return MixerOnly(wrist, data, cfg, painter, gpu, dir);
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "notes") return NotesOnly(wrist, data, cfg, painter, gpu, dir);
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "photo") return PhotoOnly(wrist, data, cfg, painter, gpu, dir);
@@ -651,7 +651,15 @@ static partial class Tools
             OnThisDayTempsTools.Run(wrist, data, cfg, gpu, dir, tag);         // both widgets and opened, on made-up photos and readings
             if (tag == "") SlimeVrViewTools.DataChecks(wrist, data, cfg, gpu, dir);     // the SolarXR link on a made-up server of the tool's own (never SlimeVR's)
             SlimeVrViewTools.Run(wrist, data, cfg, gpu, dir, tag);            // the SlimeVR widget and opened, on made-up trackers
-            if (tag == "") NetViewTools.DataChecks(dir);                       // the stalls, VRChat's drop, the cards, internet.json (in the snapshot's folder)
+            if (tag == "")
+            {
+                // the stalls, VRChat's drop, the cards, internet.json (in the snapshot's folder) - in the pictures' culture, as the
+                // net-only run has them (a Hungarian Windows wrote "1,5 s" where the check wants "1.5 s": the whole run failed there)
+                var culture0 = System.Globalization.CultureInfo.CurrentCulture;
+                System.Globalization.CultureInfo.CurrentCulture = SnapCulture;
+                NetViewTools.DataChecks(dir);
+                System.Globalization.CultureInfo.CurrentCulture = culture0;
+            }
             NetViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the Internet widget and opened, on made-up reports
             if (tag == "") FbtViewTools.DataChecks(dir);                       // VRChat's calibrations and FBTcal's holds, its IK lines, the probe on a memory of its own
             FbtViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the FBTcal widget and opened, on made-up reports

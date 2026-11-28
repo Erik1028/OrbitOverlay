@@ -75,6 +75,8 @@ static partial class Tools
         {
             if (fam == Theme.IconFont || string.IsNullOrEmpty(s) || !s.Any(char.IsLetterOrDigit) || p.NoText) return;
             _fitTexts++;
+            // (a text cut short to fit - "Lantern Harbor at…": listed too, as "cut")
+            if (s.EndsWith('\u2026')) _fitPending.Add($"cut [{r.X:0},{r.Y:0} {r.Width:0}x{r.Height:0}] {s.Replace("\n", "\\n")}");
             float over;
             if (wrap) { over = p.MeasureHeight(s, size, w, r.Width, fam) - r.Height; if (over <= 1.5f) return; }
             else { over = p.MeasureTracked(s, size, w, tr, fam) - r.Width; if (over <= 1f) return; }

@@ -28,21 +28,27 @@ static partial class Tools
         Motion.Still = false;                          // the loops run as on the headset
         bool types = Environment.GetEnvironmentVariable("ORBIT_PERF_TYPES") == "1";
         var rows = new List<(string what, string style, double ms, long bytes, double layouts)>();
-        void Row(string what, string style, (double ms, long bytes) c, double layouts = -1)
+        void Row(string what, string style, (double ms, long bytes) c, double layouts = -1, string ops = null)
         {
             rows.Add((what, style, c.ms, c.bytes, layouts));
             Log.Info($"perf: {style,-6} {what,-34} {c.ms,7:0.000} ms {c.bytes,7} B a frame" + (layouts >= 0 ? $", {layouts:0.0} text layouts made" : "")
-                     + (_pacedWorst > 0 ? $", worst frame {_pacedWorst:0.000} ms (frame {_pacedWorstAt})" : ""));
+                     + (_pacedWorst > 0 ? $", worst frame {_pacedWorst:0.000} ms (frame {_pacedWorstAt})" : "") + ops);
             _pacedWorst = 0;
         }
         // a case's cost, and the text layouts it makes a frame (a layout made is ~50 us: none at rest is the goal)
         (double ms, long bytes) Cost(string what, string style, Action draw, Action start = null, int n = 60, bool paced = false)
         {
             int made0 = painter.LayoutsMade, frames0 = _perfFrames;
+            // what a frame draws, counted (they do not swing with the PC's load as the milliseconds do): layers (a fade, a rounded clip:
+            // a picture of their own each), gradient fills, bitmaps
+            var ops0 = (painter.StatLayer, painter.StatGrad, painter.StatBitmap, painter.StatSolid);
             var c = paced ? PacedCost(gpu, start, draw, n) : FrameCost(gpu, () => { start?.Invoke(); draw(); _perfFrames++; }, n);
             if (paced) _perfFrames += 3 * n;
             double lay = _perfFrames > frames0 ? (painter.LayoutsMade - made0) / (double)(_perfFrames - frames0) : 0;
-            Row(what, style, c, lay);
+            double f = Math.Max(1, _perfFrames - frames0);
+            string ops = $" | {(painter.StatLayer - ops0.Item1) / f:0.00} layers {(painter.StatGrad - ops0.Item2) / f:0.0} gradients " +
+                         $"{(painter.StatBitmap - ops0.Item3) / f:0.0} bitmaps {(painter.StatSolid - ops0.Item4) / f:0} plain a frame";
+            Row(what, style, c, lay, ops);
             if (types) AllocTypes(what + " " + style, draw, start);
             return c;
         }
@@ -108,8 +114,61 @@ static partial class Tools
             wrist.Settle();
             wrist.Draw(wdata);
             Cost("watch at rest", name, () => wrist.Draw(wdata));
+            // ORBIT_PERF_WIDGETS=1: what each widget of the face allocates a frame at rest, alone on it (want 0) - where the face's
+            // garbage comes from
+            if (style == null && Environment.GetEnvironmentVariable("ORBIT_PERF_WIDGETS") == "1")
+            {
+                var face = mine.Data.Wrist.Widgets;
+                var more = mine.Data.Wrist.Pages;
+                mine.Data.Wrist.Pages = null;
+                foreach (var w in face ?? new List<WatchWidget>())
+                {
+                    mine.Data.Wrist.Widgets = new List<WatchWidget> { w };
+                    wrist.Settle();
+                    for (int i = 0; i < 8; i++) wrist.Draw(wdata);
+                    long a0 = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < 40; i++) wrist.Draw(wdata);
+                    long per = (GC.GetAllocatedBytesForCurrentThread() - a0) / 40;
+                    Log.Info($"perf widget: {w.Type} {w.W}x{w.H} {w.Style ?? "default"}: {per} B a frame");
+                    if (per > 0 && types) AllocTypes($"widget {w.Type}", () => wrist.Draw(wdata), null);
+                }
+                mine.Data.Wrist.Widgets = face;
+                mine.Data.Wrist.Pages = more;
+                wrist.Settle();
+                wrist.Draw(wdata);
+            }
             Cost("watch animating (comes into view)", name, () => wrist.Draw(wdata), () => { wrist.Settle(); wrist.Draw(wdata); wrist.Intro(); }, 54, paced: true);
             wrist.Settle();
+            // the press and the opening (Modern's motion of 11-16): a card pressed - its ripple -, a widget opening out of its card,
+            // and open at rest (what a redraw costs with the page behind the opened view)
+            var tapW = style != null ? null
+                : (mine.Data.Wrist.Widgets ?? new List<WatchWidget>()).Find(w => w.Type is "battery" or "notifications" or "time" or "room");
+            if (tapW != null)
+            {
+                var card = WatchWidgets.Rect(tapW, false, WatchPages.Grid(mine.Data.Wrist, 0));
+                var pt = new System.Numerics.Vector2(card.X + card.Width / 2, card.Y + card.Height / 2);
+                void Rest() { wrist.PointerLeave(Hand.Left); wrist.CloseForTest(); wrist.Settle(); wrist.Draw(wdata); wrist.Draw(wdata); }
+                Cost("watch pressed (a card's ripple)", name, () => wrist.Draw(wdata), () =>
+                {
+                    Rest();
+                    wrist.PointerMove(Hand.Left, pt); wrist.Draw(wdata);
+                    wrist.PointerButton(Hand.Left, PtrButton.Primary, true, pt);
+                }, 40, paced: true);
+                Cost("watch opening a widget", name, () => wrist.Draw(wdata), () =>
+                {
+                    Rest();
+                    wrist.PointerMove(Hand.Left, pt); wrist.Draw(wdata);
+                    wrist.PointerButton(Hand.Left, PtrButton.Primary, true, pt); wrist.Draw(wdata);
+                    wrist.PointerButton(Hand.Left, PtrButton.Primary, false, pt);
+                }, 36, paced: true);
+                wrist.PointerLeave(Hand.Left);
+                for (int i = 0; i < 60; i++) wrist.Draw(wdata);          // (the opening over)
+                Log.Info($"perf: the opened widget is '{tapW.Type}', open {wrist.IsOpen}");
+                Cost("watch, a widget open (at rest)", name, () => wrist.Draw(wdata));
+                // paced over more than a second: an opened clock's seconds roll in it (its digits' frames)
+                Cost("watch, a widget open (1.3 s paced)", name, () => wrist.Draw(wdata), null, 120, paced: true);
+                Rest();
+            }
 
             // ---- the keyboard ----
             kb.Draw();

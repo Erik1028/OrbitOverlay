@@ -113,6 +113,152 @@ static partial class Tools
             if (a == "night") data.NightMode = !data.NightMode;
             if (a == "desktops") data.DesktopsVisible = !data.DesktopsVisible;
         };
+        // ORBIT_SNAP_ONLY=mine, ORBIT_SNAP_MINE: a COPY of someone's config.json - their own look and watch pages with the made-up data,
+        // every page (mine_<n>.png) and the first one in night mode: what they see on their wrist. Only the copy is read.
+        string mine = Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "mine" ? Environment.GetEnvironmentVariable("ORBIT_SNAP_MINE") : null;
+        if (mine != null)
+        {
+            var m = new ConfigStore(mine).Data;
+            cfg.Data.Appearance = m.Appearance;
+            Theme.Apply(m.Appearance);
+            wcfg.Face = m.Wrist.Face; wcfg.Background = m.Wrist.Background; wcfg.Widgets = m.Wrist.Widgets;
+            wcfg.Grid = m.Wrist.Grid; wcfg.Name = m.Wrist.Name; wcfg.Pages = m.Wrist.Pages;
+            int count = 1 + (wcfg.Pages?.Count ?? 0);
+            for (int i = 0; i < count; i++) { wcfg.Page = i; Shot($"mine_{i}.png"); }
+            wcfg.Page = 0;
+            data.NightMode = true;
+            Shot("mine_0_night.png");
+            data.NightMode = false;
+            // a press on a few of its cards that open, the trigger held a moment and let go, as the headset shows it (the ripple):
+            // mine_press_<n>_<ms>.png, the card's place in mine_press.txt
+            {
+                bool still1 = Motion.Still;
+                Motion.Still = false;
+                var picks = new List<(int pg, WatchWidget w)>();
+                var seen = new HashSet<(string, string)>();
+                for (int pg = 0; pg < count; pg++)
+                    foreach (var w in (pg == 0 ? wcfg.Widgets : wcfg.Pages[pg - 1].Widgets) ?? new List<WatchWidget>())
+                        if (w.Type is "battery" or "room" or "friends" or "notifications" or "recap" or "time" && seen.Add((w.Type, w.Style ?? "")) && picks.Count < 6)
+                            picks.Add((pg, w));
+                var lines = new List<string>();
+                for (int n = 0; n < picks.Count; n++)
+                {
+                    var (pg, w) = picks[n];
+                    wcfg.Page = pg;
+                    var cr = WatchWidgets.Rect(w, false, WatchPages.Grid(wcfg, pg));
+                    var pt = new Vector2(cr.X + cr.Width * 0.35f, cr.Y + cr.Height * 0.55f);
+                    wrist.CloseForTest();
+                    wrist.Settle();
+                    wrist.Draw(data); wrist.Draw(data);
+                    wrist.PointerMove(Hand.Left, pt); wrist.Draw(data);
+                    wrist.PointerButton(Hand.Left, PtrButton.Primary, true, pt); wrist.Draw(data);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    void At(int ms)
+                    {
+                        while (sw.ElapsedMilliseconds < ms) { wrist.Draw(data); System.Threading.Thread.Sleep(4); }
+                        wrist.Draw(data);
+                        wrist.Surf.SavePng(gpu, Path.Combine(dir, $"mine_press_{n}_{ms}.png"));
+                    }
+                    At(50); At(140); At(260);
+                    wrist.PointerLeave(Hand.Left);          // let go off it (no tap: it stays shut)
+                    At(330); At(480);
+                    lines.Add($"{n}\t{w.Type}\t{w.Style ?? "default"}\t{(int)cr.X},{(int)cr.Y},{(int)cr.Width},{(int)cr.Height}");
+                }
+                File.WriteAllLines(Path.Combine(dir, "mine_press.txt"), lines);
+                wrist.CloseForTest();
+                wcfg.Page = 0;
+                Motion.Still = still1;
+            }
+            // what a redraw allocates at rest, as on the headset (the loops running): every page whole, then each of its widgets alone
+            // on the face - where the garbage of a face comes from (want 0 everywhere)
+            bool still0 = Motion.Still;
+            Motion.Still = false;
+            var missing = Lang.Miss;
+            Lang.Miss = null;
+            long PerFrame()
+            {
+                wrist.Settle();
+                for (int i = 0; i < 8; i++) wrist.Draw(data);
+                long a0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 40; i++) wrist.Draw(data);
+                return (GC.GetAllocatedBytesForCurrentThread() - a0) / 40;
+            }
+            // what a redraw costs (drawn and flushed; the best of 5 rounds of 40 - this PC's load swings)
+            double Ms()
+            {
+                wrist.Settle();
+                for (int i = 0; i < 6; i++) wrist.Draw(data);
+                double best = double.MaxValue;
+                for (int round = 0; round < 5; round++)
+                {
+                    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                    for (int i = 0; i < 40; i++) { wrist.Draw(data); gpu.Ctx.Flush(); }
+                    best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds / 40);
+                }
+                return best;
+            }
+            using (Tools.AppAllocs())
+            {
+                var first = wcfg.Widgets;
+                var more = wcfg.Pages;
+                for (int pg = 0; pg < count; pg++)
+                {
+                    var list = pg == 0 ? first : more[pg - 1].Widgets;
+                    string grid = pg == 0 ? m.Wrist.Grid : more[pg - 1].Grid;
+                    wcfg.Pages = null;
+                    wcfg.Page = 0;
+                    wcfg.Grid = grid == "6x4" ? null : grid;
+                    wcfg.Widgets = list;
+                    Log.Info($"mine alloc: page {pg} whole ({list?.Count ?? 0} widgets): {PerFrame()} B a frame");
+                    // what a frame draws: plain primitives and texts, gradients, layers, bitmaps (Painter.Stat*: they do not swing with
+                    // the PC's load as the milliseconds do)
+                    string Draws()
+                    {
+                        wrist.Settle();
+                        for (int i = 0; i < 4; i++) wrist.Draw(data);
+                        var s0 = (painter.StatSolid, painter.StatGrad, painter.StatLayer, painter.StatBitmap);
+                        for (int i = 0; i < 10; i++) wrist.Draw(data);
+                        return $"{(painter.StatSolid - s0.Item1) / 10.0,6:0.0} plain {(painter.StatGrad - s0.Item2) / 10.0,5:0.0} gradients " +
+                               $"{(painter.StatLayer - s0.Item3) / 10.0,4:0.0} layers {(painter.StatBitmap - s0.Item4) / 10.0,4:0.0} bitmaps";
+                    }
+                    Log.Info($"mine draws: page {pg} whole          {Draws()}");
+                    double whole = Ms();
+                    wcfg.Widgets = new List<WatchWidget>();
+                    double empty = Ms();
+                    Log.Info($"mine cost: page {pg} whole {whole:0.000} ms, an empty face {empty:0.000} ms");
+                    Log.Info($"mine draws: page {pg} empty          {Draws()}");
+                    foreach (var w in list ?? new List<WatchWidget>())
+                    {
+                        wcfg.Widgets = new List<WatchWidget> { w };
+                        long bytes = PerFrame();
+                        if (bytes != 0) Log.Info($"mine alloc: page {pg} {w.Type} {w.W}x{w.H} {w.Style ?? "default"}: {bytes} B a frame");
+                        Log.Info($"mine cost: page {pg} {w.Type,-14} {w.W}x{w.H} {w.Style ?? "default",-8} {Ms() - empty,7:0.000} ms");
+                        Log.Info($"mine draws: page {pg} {w.Type,-14} {Draws()}  ({w.W}x{w.H} {w.Style ?? "default"})");
+                    }
+                    // the widgets one more at a time, in their order: where a page costs more than its widgets do alone
+                    if (Environment.GetEnvironmentVariable("ORBIT_MINE_SUM") == "1" && list != null)
+                    {
+                        double before = empty;
+                        for (int k = 1; k <= list.Count; k++)
+                        {
+                            wcfg.Widgets = list.GetRange(0, k);
+                            int made0 = painter.GradientsMade, lay0 = painter.LayoutsMade;
+                            double ms = Ms();
+                            Log.Info($"mine sum: page {pg} +{list[k - 1].Type,-14} {ms,7:0.000} ms (+{ms - before:0.000}), " +
+                                     $"{(painter.GradientsMade - made0) / 206.0:0.0} gradients and {(painter.LayoutsMade - lay0) / 206.0:0.0} layouts made a frame");
+                            before = ms;
+                        }
+                    }
+                }
+                wcfg.Widgets = first;
+                wcfg.Pages = more;
+                wcfg.Grid = m.Wrist.Grid;
+            }
+            Lang.Miss = missing;
+            Motion.Still = still0;
+            CultureInfo.CurrentCulture = culture0;
+            return 0;
+        }
         void Style(bool classic)
         {
             cfg.Data.Appearance = new AppearanceConfig { Style = classic ? "classic" : "modern" };
