@@ -33,8 +33,13 @@ static partial class Tools
             var fp = frame.ReadPixels(gpu);
             float k = 1 + 2 * (ScreenFrame.Bezel + ScreenFrame.Pad), want = (hw + 2 * (ScreenFrame.Bezel + ScreenFrame.Pad)) / k;
             bool shape = frame.H == lh && MathF.Abs(frame.H / (float)frame.W - want) < 0.002f;
-            bool clear = A(fp, frame.W, mx, my) == 0 && A(fp, frame.W, hole.X + 2, hole.Y + 2) == 0 && A(fp, frame.W, hole.Right - 3, hole.Bottom - 3) == 0;
+            var cut = ScreenFrame.Cleared(frame.W, hole);
+            float tk = cut.X - hole.X;
+            bool clear = A(fp, frame.W, mx, my) == 0 && A(fp, frame.W, cut.X + 2, cut.Y + 2) == 0 && A(fp, frame.W, cut.Right - 3, cut.Bottom - 3) == 0;
             uint solid = style == "aero" ? 150u : 200u;                   // (7's glass: see-through)
+            // under the screen's edge on every side (11-07: the gap between them let the room through): solid half-way across the tuck
+            bool tucked = tk >= 3 && A(fp, frame.W, mx, hole.Y + tk / 2) > solid && A(fp, frame.W, mx, hole.Bottom - tk / 2) > solid &&
+                          A(fp, frame.W, hole.X + tk / 2, my) > solid && A(fp, frame.W, hole.Right - tk / 2, my) > solid;
             bool bezel = A(fp, frame.W, mx, outer.Y + m / 2) > solid && A(fp, frame.W, mx, outer.Bottom - m / 2) > solid &&
                          A(fp, frame.W, outer.X + m / 2, my) > solid && A(fp, frame.W, outer.Right - m / 2, my) > solid;
             bool margin = A(fp, frame.W, mx, 0.5f) == 0 && A(fp, frame.W, 0.5f, my) == 0 && A(fp, frame.W, frame.W - 1, frame.H - 1) == 0;
@@ -43,16 +48,21 @@ static partial class Tools
             var (_, lhole, louter) = ScreenFrame.Layout(light.W, hw);
             float lm = lhole.X - louter.X, lmx = louter.X + louter.Width / 2, lmy = louter.Y + louter.Height / 2;
             uint near = A(lp, light.W, lmx, lhole.Y - 1.5f), half = A(lp, light.W, lmx, lhole.Y - lm / 2), rim = A(lp, light.W, lmx, louter.Y + 1.5f);
-            bool lightOk = near > half && half > rim && near > 60 && A(lp, light.W, lmx, lmy) == 0 && A(lp, light.W, lmx, 0.5f) == 0;
+            // under the screen's edge: fading out over the tuck, nothing past it
+            var lcut = ScreenFrame.Cleared(light.W, lhole);
+            uint lin = A(lp, light.W, lmx, lhole.Y + (lcut.Y - lhole.Y) / 2), lpast = A(lp, light.W, lmx, lcut.Y + 1.5f);
+            bool lightOk = near > half && half > rim && near > 60 && lin > 0 && lin < near && lpast == 0 &&
+                           A(lp, light.W, lmx, lmy) == 0 && A(lp, light.W, lmx, 0.5f) == 0;
             // the shadow
             var sp = shadow.ReadPixels(gpu);
             float ks = 1 + 2 * ScreenFrame.Margin, spx = shadow.W / ks, fh = spx * (hw + 2 * ScreenFrame.Bezel) / 2;
             bool inside = A(sp, shadow.W, shadow.W / 2f, shadow.H / 2f) == 0 && A(sp, shadow.W, shadow.W / 2f, shadow.H / 2f + fh - 2) == 0;
             uint under = A(sp, shadow.W, shadow.W / 2f, shadow.H / 2f + fh + 3), over = A(sp, shadow.W, shadow.W / 2f, shadow.H / 2f - fh - 3), corner = A(sp, shadow.W, 1, 1);
-            Want($"frames {style}: the frame's shape {shape}, clear where the screen is {clear}, its bezel {bezel}, the clear margin round it {margin}; " +
-                 $"the light at the screen's edge {near} > half-way {half} > the frame's edge {rim}, none in the screen or the margin {lightOk}; " +
+            Want($"frames {style}: the frame's shape {shape}, clear where the screen is {clear}, tucked under its edge {tucked}, its bezel {bezel}, " +
+                 $"the clear margin round it {margin}; the light at the screen's edge {near} > half-way {half} > the frame's edge {rim}, " +
+                 $"under the screen's edge {lin}, past the tuck {lpast}, none in the screen or the margin {lightOk}; " +
                  $"the shadow clear inside the frame {inside}, under it {under} over it {over}, its room's corner {corner}",
-                shape && clear && bezel && margin && lightOk && inside && under > over && under > 40 && corner == 0);
+                shape && clear && tucked && bezel && margin && lightOk && inside && under > over && under > 40 && corner == 0);
 
             // the picture: three screens in a dim room, each as the overlays put it - the shadow's room, the frame, its light, the screen
             Theme.Apply(new AppearanceConfig { Clock24h = true });       // (the room and the made-up screens in no style's colours)
@@ -108,9 +118,9 @@ static partial class Tools
                 float ox = zx - c.X * Z, oy = zy - c.Y * Z, zw = frame.W * Z, zh = frame.H * Z;
                 float wS = frame.W / k * ks * Z, hS = wS * shadow.H / shadow.W;           // (the shadow's picture: the screen's width x (1 + 2 Margin))
                 painter.Image(shadow.Bitmap, new RectangleF(ox + zw / 2 - wS / 2, oy + zh / 2 - hS / 2, wS, hS));
-                painter.Fill(new RectangleF(ox + hole.X * Z, oy + hole.Y * Z, hole.Width * Z, hole.Height * Z), screens[0]);
                 painter.ImageNearest(frame.Bitmap, new RectangleF(ox, oy, zw, zh));
                 painter.Image(tz, new RectangleF(ox, oy, zw, zh));
+                painter.Fill(new RectangleF(ox + hole.X * Z, oy + hole.Y * Z, hole.Width * Z, hole.Height * Z), screens[0]);   // (in front: the tuck under it)
                 painter.PopClip();
             }
             painter.End();

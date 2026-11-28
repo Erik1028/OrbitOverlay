@@ -11,7 +11,8 @@ namespace Orbit;
 // Monitor frame / Monitor shadow, each on by itself), and the screen's own light on its frame (10-26: "képfény a kereten").
 // Three more overlays per panel just behind it, on cylinders round the panel's own axis - its place copied and pushed back, the width grown
 // to the same angles: the light (2.5 mm), the frame (3 mm) - a bezel of 1.4 % of the screen's width all round - and the shadow (6 mm),
-// bigger again (10 %), a soft dark fall-off that hangs lower than the screen. All of them hollow - clear where the screen is - and behind it,
+// bigger again (10 %), a soft dark fall-off that hangs lower than the screen. All of them hollow - clear where the screen is (the frame and
+// its light tucked a little under its edge: Tuck) - and behind it,
 // since SteamVR tests depth (on the screen's own surface they cut stripes into it, Erik 10-25): nothing of the picture is covered. Each
 // panel a hair deeper than the next (up to 0.7 mm): two frames meeting in a joined row never fight over one depth (10-26: "jobb sarkok").
 // The frame and the light keep a clear margin round them in their pictures, so their outer edge is a smooth one, not the texture's own
@@ -41,6 +42,13 @@ public sealed class ScreenFrame : IDisposable
 {
     public static Painter Painter;                    // the app's (OrbitApp); null in the tools: no overlays
     public const float Bezel = 0.014f, Margin = 0.10f;   // the bezel, the shadow's room: parts of the screen's width
+    // the bezel tucked under the screen's edge all round, a part of its width (Erik 11-07 in VR: "a monitor keret és maga a monitor
+    // között van egy pici hézag, recésen átszűrődik a fény"): the frame and its light 2.5-3 mm behind the screen, their holes exactly
+    // its size - their edge texel half see-through, and from the side the depth between them opened a gap -, the room behind came
+    // through a thin line, jagged at the headset's pixels. Now the frame's dark seam goes on under the screen (the screen in front
+    // hides it; from the side it fills the gap, dark as a real monitor's) and the light fades out under it: 4 mm on a screen 1 m wide,
+    // more than the 3 mm of depth show at 45 degrees. (A see-through screen - its opacity under 1 - shows it faintly through.)
+    public const float Tuck = 0.004f;
     // the clear margin round the frame (its smooth edge); Cyber's wider: its brackets stand off the frame's corners in it
     public static float Pad => Theme.Cyber ? 0.011f : 0.004f;
     // the frame's picture sharp - its bezel ~28 texels, about a headset's pixel each at arm's length -, the light and the shadow soft anyway
@@ -340,6 +348,13 @@ public sealed class ScreenFrame : IDisposable
         return Math.Clamp((int)(8192 * k / (hw + 2 * (Bezel + Pad))), 64, w);
     }
 
+    // the part of the screen's hole cleared in a picture w texels wide: the hole less the bezel tucked under its edge
+    internal static RectangleF Cleared(int w, RectangleF hole)
+    {
+        float t = w * Tuck / (1 + 2 * (Bezel + Pad));
+        return RectangleF.Inflate(hole, -t, -t);
+    }
+
     internal static (int h, RectangleF hole, RectangleF outer) Layout(int w, float hw)
     {
         float k = 1 + 2 * (Bezel + Pad);
@@ -425,6 +440,8 @@ public sealed class ScreenFrame : IDisposable
     {
         int w = WidthFor(FrameW, hw);
         var (h, hole, o) = Layout(w, hw);
+        var cut = Cleared(w, hole);
+        float tuck = cut.X - hole.X;
         float m = hole.X - o.X, r = m * Corner();
         float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
         float round = MathF.Max(1, f.Round * m), lip = MathF.Max(1, f.Lip * m), seam = MathF.Max(1.2f, 0.06f * m);
@@ -439,11 +456,11 @@ public sealed class ScreenFrame : IDisposable
         var px = Scratch(w * h);
         int y0 = Math.Max(0, (int)o.Y - 1), y1 = Math.Min(h, (int)MathF.Ceiling(o.Bottom) + 1);
         int x0 = Math.Max(0, (int)o.X - 1), x1 = Math.Min(w, (int)MathF.Ceiling(o.Right) + 1);
-        int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;          // (the screen's columns, skipped in its rows)
+        int sx0 = (int)cut.X + 2, sx1 = (int)cut.Right - 2;            // (the cleared hole's columns, skipped in its rows)
         Parallel.For(y0, y1, y =>
         {
             float py = y + 0.5f;
-            bool across = py < hole.Y - 1 || py > hole.Bottom + 1;
+            bool across = py < cut.Y - 1 || py > cut.Bottom + 1;
             float ty = Math.Clamp((py - o.Y) / o.Height, 0, 1);
             var face = Vector3.Lerp(top, bottom, ty);
             for (int x = x0; x < x1; x++)
@@ -459,7 +476,7 @@ public sealed class ScreenFrame : IDisposable
                 if (cover <= 0) continue;
                 // the screen's edge: how far out of it (its corner square: the lip mitred there) and which way is out
                 float ox = MathF.Max(hole.X - pxx, pxx - hole.Right), oy = MathF.Max(hole.Y - py, py - hole.Bottom);
-                float dh = MathF.Max(ox, oy), hcov = Math.Clamp(dh + 0.5f, 0, 1);
+                float dh = MathF.Max(ox, oy), hcov = Math.Clamp(dh + tuck + 0.5f, 0, 1);   // (on under the screen's edge: the seam)
                 if (hcov <= 0) continue;
                 float mx = Math.Clamp(0.5f + (ox - oy), 0, 1);           // (along the mitre: half and half, smoothed over a texel)
                 var hd = new Vector2(mx * MathF.Sign(dx), (1 - mx) * MathF.Sign(dy));
@@ -517,7 +534,7 @@ public sealed class ScreenFrame : IDisposable
         p.Begin(surf.Bitmap, 0x00000000);
         p.Image(bmp, new RectangleF(0, 0, w, h));
         extras?.Invoke(o, hole, m);
-        p.ClearRect(hole);                                    // (the screen's place: see-through, whatever was drawn over it)
+        p.ClearRect(cut);                                     // (the screen's place less the tuck: see-through, whatever was drawn over it)
         p.End();
         return surf;
     }
@@ -577,25 +594,29 @@ public sealed class ScreenFrame : IDisposable
         Theme.RetroSkin.Bevel(p, In(oS), Painter.Edge.Window);
         Theme.RetroSkin.Bevel(p, In(well), Painter.Edge.Sunken);
         p.PopScale();
-        p.ClearRect(hole);
+        p.Fill(hS, 0xFF000000);                               // (the tuck under the screen's edge: black, the screen's own surround)
+        p.ClearRect(Snap(Cleared(fw, hole)));
         p.End();
         return surf;
     }
 
     // the light: white (SteamVR tints it), strongest along the screen's edge and gone by 3/4 of the bezel, a faint wash over the rest of
-    // it; clear where the screen is and outside the frame's (smoothed, rounded) edge
+    // it; under the screen's edge fading out over the tuck, clear where the rest of the screen is and outside the frame's (smoothed,
+    // rounded) edge
     internal static Surface DrawLight(Painter p, float hw)
     {
         int w = WidthFor(LightW, hw);
         var (h, hole, o) = Layout(w, hw);
+        var cut = Cleared(w, hole);
+        float tuck = cut.X - hole.X;
         float m = hole.X - o.X, r = m * Corner();
         var px = Scratch(w * h);
         float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2, hx = o.Width / 2 - r, hy = o.Height / 2 - r;
-        int sx0 = (int)hole.X + 2, sx1 = (int)hole.Right - 2;
+        int sx0 = (int)cut.X + 2, sx1 = (int)cut.Right - 2;
         for (int y = 0; y < h; y++)
         {
             float py = y + 0.5f;
-            bool across = py < hole.Y - 1 || py > hole.Bottom + 1;
+            bool across = py < cut.Y - 1 || py > cut.Bottom + 1;
             for (int x = 0; x < w; x++)
             {
                 if (!across && x >= sx0 && x < sx1) { x = sx1 - 1; continue; }
@@ -607,9 +628,10 @@ public sealed class ScreenFrame : IDisposable
                 if (cover <= 0) continue;
                 // how far out from the screen's edge
                 float d = MathF.Max(MathF.Max(hole.X - pxx, pxx - hole.Right), MathF.Max(hole.Y - py, py - hole.Bottom));
-                if (d < 0) continue;                                  // the screen itself
+                if (d <= -tuck) continue;                             // the screen itself
                 float t = Math.Clamp(d / (m * 0.75f), 0, 1);
                 float a = (0.06f + 0.4f * (1 - t) * (1 - t)) * cover;
+                if (d < 0) { float s = 1 + d / tuck; a *= s * s * (3 - 2 * s); }  // (under the screen's edge: fading out, no hard edge to see)
                 uint v = (uint)(a * 255);
                 px[y * w + x] = (v << 24) | (v << 16) | (v << 8) | v;       // premultiplied white
             }
