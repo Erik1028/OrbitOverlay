@@ -250,6 +250,8 @@ static class Native
     [DllImport("user32.dll")]
     public static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint ms, uint wakeMask, uint flags);
     public const uint QS_ALLINPUT = 0x04FF, MWMO_INPUTAVAILABLE = 0x0004;
+    // the kinds of messages in this thread's queue now (the high word): nothing allocated, nothing taken out
+    [DllImport("user32.dll")] public static extern uint GetQueueStatus(uint flags);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
 

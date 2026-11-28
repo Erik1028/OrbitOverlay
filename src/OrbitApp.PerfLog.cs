@@ -91,6 +91,8 @@ public sealed partial class OrbitApp
 
     static void Prepare(MethodInfo m) { if (m != null) RuntimeHelpers.PrepareMethod(m.MethodHandle); }
 
+    double _allocHalfSecs;          // the half hour's alloc line: seconds since the last one (the perf log's thread)
+
     // a window's lines, the very text the main loop wrote up to 10-24 (tools read them): built first, then logged back to back
     void PerfWrite(PerfWindow w)
     {
@@ -105,6 +107,11 @@ public sealed partial class OrbitApp
                      $"{ProcessCounters()}, gc committed {w.Gc.TotalCommittedBytes / 1048576.0:0} MB | bytes/loop:{_perfSa}" +      // (Environment.WorkingSet: no - it may read every process too)
                      $" | surfaces {w.Surfaces}, {w.SurfaceBytes / 1048576.0:0} MB{(w.VramMb >= 0 ? $", vram {w.VramMb} MB" : "")}";
         string al = _allocWatch.TakeLine(w.AllocTypes, w.AllocThreads, secs);
+        // every half hour: what each thread allocated, by type (the main loop's few KB a second included - the alloc: line is only
+        // for over 1 MB a second)
+        _allocHalfSecs += secs;
+        string half = null;
+        if (_allocHalfSecs >= 1800) { half = _allocWatch.TakeHalfHour(_allocHalfSecs); _allocHalfSecs = 0; }
         var gi = w.Gc;
         string gc = null;
         if (gi.Index > 0 && gi.Index != _lastGcLogged)
@@ -127,6 +134,7 @@ public sealed partial class OrbitApp
         string show = w.Show && w.Trace ? ShowText(w) : null;
         Log.Info(mem);
         if (al != null) Log.Info(al);
+        if (half != null) Log.Info(half);
         if (gc != null) Log.Info(gc);
         if (rays != null) Log.Info(rays);
         Log.Info(perf);

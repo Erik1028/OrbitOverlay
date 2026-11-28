@@ -290,7 +290,9 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         {
             while (!_quit)
             {
-                Application.DoEvents();
+                // the window's messages - only when there are some: DoEvents made a new ComponentManager dictionary every call, ~20 KB a
+                // second of the loop's garbage at 90 a second with nothing to do (Erik's 11-27 log, the half hour's alloc line)
+                if ((Native.GetQueueStatus(Native.QS_ALLINPUT) >> 16) != 0) Application.DoEvents();
                 if (_exitEvent.WaitOne(0)) _quit = true;
                 if (_showEvent.WaitOne(0)) ShowSettings();
                 if (_quit) break;
@@ -484,6 +486,7 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         w.Pause = GC.GetTotalPauseDuration() - _gcPauseMark;
         w.Gc = GC.GetGCMemoryInfo(GCKind.Any);      // (one read for the heap, the committed memory and the gc: line - GetGCMemoryInfo() is GCKind.Any too)
         _allocWatch.Cut(ref w.AllocTypes, ref w.AllocThreads);     // the alloc: line's sums (empty ones collect the next window)
+        if (_allocWatch.MainThread == 0) _allocWatch.MainThread = AllocWatch.OsThread();       // (the half hour's line names it)
         w.Surfaces = Surface.LiveCount; w.SurfaceBytes = Surface.LiveBytes;     // the textures Orbit holds (OrbitApp.GpuRelease.cs)
         w.VramMb = OwnVramMb();                     // its VRAM (DXGI, read here: the adapter is this thread's)
         Array.Clear(_allocSum);
@@ -885,7 +888,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _lumos.SetBulb(C.Lights?.Bulb);
         _lumos.Active = C.Wrist.Face == "custom" && WatchPages.Any(C.Wrist, "light") || LightAutoWanted;
         _lumos.Watched = _wrist?.Alpha > 0.02f;
-        _lightAuto.Tick(now, C.Lights, _lumos, _vr.Connected, SteamVrJustStarted, _theater.On, CoverNow);     // the bulb with VR (Sys/LightAuto.cs)
+        // (the cover's delegate made once: a method group handed over made a new one every frame - 11-27's alloc line)
+        _lightAuto.Tick(now, C.Lights, _lumos, _vr.Connected, SteamVrJustStarted, _theater.On, _coverNow ??= CoverNow);     // the bulb with VR (Sys/LightAuto.cs)
         if (now >= _traceCheckAt)
         {
             // the laser's live trace (Vr/Laser.cs FlapNote): on while the file "trace-laser" is in the config folder
@@ -2380,6 +2384,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         catch (Exception e) { Log.Warn("lights: SteamVR's start not read (" + e.GetType().Name + ")"); }
         return false;
     }
+
+    Func<(string key, uint[] px)> _coverNow;
 
     (string key, uint[] px) CoverNow()
     {

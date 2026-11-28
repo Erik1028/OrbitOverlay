@@ -39,6 +39,53 @@ public sealed class AllocWatch : EventListener
         string type = _typeAt >= 0 && _typeAt < e.Payload.Count ? e.Payload[_typeAt] as string ?? "?" : "?";
         Volatile.Read(ref _byType).AddOrUpdate(type, amount, (_, v) => v + amount);
         Volatile.Read(ref _byThread).AddOrUpdate((int)e.OSThreadId, amount, (_, v) => v + amount);
+        _long.AddOrUpdate(((int)e.OSThreadId, type), static (_, a) => a, static (_, v, a) => v + a, amount);
+    }
+
+    // ---- the half hour's line (Erik 11-27: "nem pazarol erőforrásokat?" - the main loop's ~45 KB/s while in use came from no piece the
+    // mem line names, and the alloc: line says nothing under 1 MB/s): every 30 min, what each thread allocated, by type ----
+    readonly ConcurrentDictionary<(int tid, string type), long> _long = new();
+
+    // the main loop's thread (Windows' id; OrbitApp sets it from the loop): named as such in the line
+    public int MainThread;
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    public static int OsThread() => (int)GetCurrentThreadId();
+
+    // the period's line (the perf log's thread); its sums start over
+    public string TakeHalfHour(double secs)
+    {
+        var all = _long.ToArray();
+        _long.Clear();
+        if (secs <= 0 || all.Length == 0) return null;
+        var byThread = all.GroupBy(x => x.Key.tid).Select(g => (tid: g.Key, sum: g.Sum(x => x.Value),
+            top: g.OrderByDescending(x => x.Value).Take(4).ToArray())).OrderByDescending(x => x.sum).ToArray();
+        var sb = new StringBuilder($"alloc {secs / 60:0} min: {all.Sum(x => x.Value) / secs / 1024:0.0} KB/s -");
+        foreach (var th in byThread.Take(5))
+        {
+            string who = th.tid == MainThread ? "the main loop" : $"'{Name(th.tid)}'";
+            sb.Append($" {who} {th.sum / secs / 1024:0.0} KB/s (");
+            sb.Append(string.Join(", ", th.top.Select(x => $"{Short(x.Key.type)} {x.Value / secs / 1024:0.0}")));
+            sb.Append(");");
+        }
+        return sb.ToString();
+    }
+
+    // a type's name without its namespaces and generic arguments' namespaces ("Dictionary`2[UIntPtr,ComponentHashtableEntry]")
+    static string Short(string type)
+    {
+        if (string.IsNullOrEmpty(type)) return "?";
+        var sb = new StringBuilder(type.Length);
+        int start = 0;
+        for (int i = 0; i <= type.Length; i++)
+        {
+            if (i < type.Length && type[i] is not ('[' or ']' or ',' or '+')) continue;
+            string part = type[start..i];
+            int dot = part.LastIndexOf('.');
+            sb.Append(dot >= 0 ? part[(dot + 1)..] : part);
+            if (i < type.Length) sb.Append(type[i]);
+            start = i + 1;
+        }
+        return sb.ToString();
     }
 
     // the window ends (the main loop: two pointer swaps, nothing copied) - the given empty ones collect the next window, the
