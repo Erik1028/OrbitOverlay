@@ -3,6 +3,10 @@
 This file is built into the app: after an update, the "What's new" window shows every section newer than the
 version you came from. Format: "## <version> | <title>", then "- " points (an indented line continues a point).
 
+## 1.20.1 | Steam Frame: the trigger clicks at a light pull
+- On the Steam Frame's controllers the trigger clicks half-way, as in the SteamVR dashboard, and the grip grabs at a firm squeeze -
+  1.20.0 needed the trigger pulled all the way, hard.
+
 ## 1.20.0 | Steam Link eye tracking, 3D printer and Unity widgets
 - Eye tracking with SteamVR's own eye tracking: a Steam Frame, or another headset streaming with Steam Link, now drives the eye
   cursor, gaze focus, the watch's glance and the dim - not only Virtual Desktop's. Turn on "Share eye tracking data to other apps on

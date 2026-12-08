@@ -196,6 +196,12 @@ dotnet publish -c Release -o dist
   és a billentyűzetet számolja; az Orbit saját lebegő beállításpanelje nem (Erik: a DXOverlay
   elindult, amikor csak a beállításokat nyitotta meg).
 
+## 1.20.1 – Steam Frame: a ravasz könnyen kattint (2026-12-08)
+
+- A párja: „nagyon erősen kell benyomni a triggert hogy kattintson”. A `bindings_frame_controller.json` ravasza „trigger”
+  módban a Frame saját klikkjét kapta (a teljes, erős behúzás végén) – most „button” mód küszöbbel, mint a SteamVR saját
+  lézerénél: ravasz 0,5 / 0,45, markolat 0,6 / 0,55, haptika nélkül (az Orbit adja a sajátját).
+
 ## 1.20.0 – szemkövetés Steam Linken és Steam Frame-en, 3D-nyomtató és Unity widget (2026-12-08)
 
 - **SteamVR saját szemkövetése** (Erik 12-08: a párja Steam Frame-je, Steam Link; `Sys/EyeGaze.cs`, `VrSession.ReadEyes`):

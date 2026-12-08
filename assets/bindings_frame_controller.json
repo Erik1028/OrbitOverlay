@@ -29,11 +29,16 @@
       "sources": [
         {
           "path": "/user/hand/left/input/trigger",
-          "mode": "trigger",
+          "mode": "button",
           "inputs": {
             "click": {
               "output": "/actions/orbit/in/click_left"
             }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.5",
+            "click_deactivate_threshold": "0.45",
+            "haptic_amplitude": "0"
           }
         },
         {
@@ -47,11 +52,16 @@
         },
         {
           "path": "/user/hand/left/input/grip",
-          "mode": "trigger",
+          "mode": "button",
           "inputs": {
             "click": {
               "output": "/actions/orbit/in/grab_left"
             }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.6",
+            "click_deactivate_threshold": "0.55",
+            "haptic_amplitude": "0"
           }
         },
         {
@@ -65,11 +75,16 @@
         },
         {
           "path": "/user/hand/right/input/trigger",
-          "mode": "trigger",
+          "mode": "button",
           "inputs": {
             "click": {
               "output": "/actions/orbit/in/click_right"
             }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.5",
+            "click_deactivate_threshold": "0.45",
+            "haptic_amplitude": "0"
           }
         },
         {
@@ -83,11 +98,16 @@
         },
         {
           "path": "/user/hand/right/input/grip",
-          "mode": "trigger",
+          "mode": "button",
           "inputs": {
             "click": {
               "output": "/actions/orbit/in/grab_right"
             }
+          },
+          "parameters": {
+            "click_activate_threshold": "0.6",
+            "click_deactivate_threshold": "0.55",
+            "haptic_amplitude": "0"
           }
         },
         {

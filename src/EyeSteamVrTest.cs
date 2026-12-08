@@ -207,6 +207,12 @@ static class EyeSteamVrTools
             bool altOk = altActions.SequenceEqual(actions.Where(a => a.Item2 != "eyetracking").Select(a => a.Item1)) &&
                          altBindings.SequenceEqual(defaults.Keys.Where(k => !k.EndsWith("_hmd")));
             W($"steamvr eyes: the manifest without the eyes (an older SteamVR) the same otherwise {altOk}", altOk);
+            // the Frame's trigger and grip: buttons at a threshold of the pull (12-08: in "trigger" mode the click needed a hard pull)
+            int light = set.GetProperty("sources").EnumerateArray().Count(s => s.GetProperty("path").GetString() is { } sp &&
+                (sp.EndsWith("/input/trigger") || sp.EndsWith("/input/grip")) && s.GetProperty("mode").GetString() == "button" &&
+                s.TryGetProperty("parameters", out var pa) && float.Parse(pa.GetProperty("click_activate_threshold").GetString(),
+                System.Globalization.CultureInfo.InvariantCulture) <= 0.6f);
+            W($"steamvr eyes: the Frame's trigger and grip click at a pull of 0.6 or less {light} of 4", light == 4);
             W($"steamvr eyes: the manifest's eyetracking action {eyesAction}; bound on the Frame's headset, Steam Link's, SteamVR's fallback {eyeBound} of 3; the " +
               $"Frame's controllers: actions not bound {missing.Count} ({string.Join(", ", missing)}), paths its profile lacks {(unknown < 0 ? "- (SteamVR not here)" : unknown)} (want 0)",
               eyesAction && eyeBound == 3 && missing.Count == 0 && unknown <= 0);
