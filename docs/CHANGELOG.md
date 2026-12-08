@@ -3,6 +3,20 @@
 This file is built into the app: after an update, the "What's new" window shows every section newer than the
 version you came from. Format: "## <version> | <title>", then "- " points (an indented line continues a point).
 
+## 1.20.0 | Steam Link eye tracking, 3D printer and Unity widgets
+- Eye tracking with SteamVR's own eye tracking: a Steam Frame, or another headset streaming with Steam Link, now drives the eye
+  cursor, gaze focus, the watch's glance and the dim - not only Virtual Desktop's. Turn on "Share eye tracking data to other apps on
+  this PC" in SteamVR's Steam Link settings; the eye tracking line in Settings > VRChat says when it is off.
+- The Steam Frame's controllers have bindings of their own: trigger (or bumper) clicks, grip grabs, the stick scrolls, B / X / Y and
+  the d-pad's left, right and up right-click.
+- New widget: 3D printer - a Bambu Lab printer on your network: the percent, the time left and when it will be ready, the layer, the
+  nozzle's and the bed's temperatures, the filament; the printer's camera on a 2x2 card and in its opened view (a tap: the whole
+  card). Cards when a print is finished, failed, cancelled or paused. Only reads the printer, never sends it a command: type its
+  access code in the watch editor (it is kept protected for your Windows user).
+- New widget: Unity - a VRChat build and upload in Unity: building, uploading and how far, done or failed, and today's. A card in VR
+  when the build is done or fails and when the upload is done or fails. Needs the OrbitBridge folder (from OrbitOverlay's GitHub
+  repository, unity/OrbitBridge) in the Unity project's Assets.
+
 ## 1.19.0 | Monitor frames, Internet and FBTcal widgets, refined motion
 - Monitor frame and shadow (Look > Monitor frame / Monitor shadow, on by default): every monitor and window in VR gets a
   bezel in your style's own look - Modern's graphite with a power light, XP's silver, 7's glass, 95's raised grey, the

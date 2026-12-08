@@ -196,6 +196,26 @@ dotnet publish -c Release -o dist
   és a billentyűzetet számolja; az Orbit saját lebegő beállításpanelje nem (Erik: a DXOverlay
   elindult, amikor csak a beállításokat nyitotta meg).
 
+## 1.20.0 – szemkövetés Steam Linken és Steam Frame-en, 3D-nyomtató és Unity widget (2026-12-08)
+
+- **SteamVR saját szemkövetése** (Erik 12-08: a párja Steam Frame-je, Steam Link; `Sys/EyeGaze.cs`, `VrSession.ReadEyes`):
+  SteamVR Input `eyetracking` action (`assets/actions.json`), kötés a headseten: `/user/head/eyetracking`
+  (`bindings_frame_hmd.json`, `bindings_remote_hmd.json`, `bindings_generic_hmd.json`). A Virtual Desktop az első, amíg új
+  olvasást ad; 0,5 s után a SteamVR-é (keretenként, amíg válaszol; másodpercenként, amíg nem). A SteamVR nézése a lekérdezés
+  pillanatának fejéhez viszonyítva jön (`SteamVrEyes.Head`), arra kerül vissza – nincs késleltetés-korrekció. A Steam Link
+  „Share eye tracking data to other apps on this PC” kapcsolója kell (`driver_vrlink/shareEyeTrackingData`, alapból ki): a
+  beállítások szemkövetés-sora szól. A SteamVR 2.19.6 a 40 bájtos (szemhéjas) `VREyeTrackingData_t`-t InvalidParam-mal
+  elutasítja, a 28 bájtosat elfogadja – egyszer átáll. Régebbi SteamVR, ami az action-típust sem ismeri: `actions_noeyes.json`.
+  `--inputtest`: háttér-alkalmazásként kérdezi a SteamVR-t (nem az Orbit app-kulcsa).
+- **Steam Frame kontrollerek** saját kötéssel (`bindings_frame_controller.json`, a SteamVR Touch-átfordításának megfelelően): így a
+  SteamVR nem szimulál Oculus-headsetet az Orbitnak (azzal a headset szem-kötése nem a Frame-é lenne).
+- **3D-nyomtató widget** (`Sys/BambuLink.cs`, Erik 11-28): Bambu Lab, csak olvas – MQTT TLS 8883 (bblp + hozzáférési kód,
+  DPAPI-val védve), pushall induláskor és 5 percenként, kamera TLS 6000 csak amíg a képe látszik (1 kép/s), a tanúsítvány
+  megjegyezve az első kapcsolatkor; a sorozatszám a tanúsítvány CN-jéből, ha nincs megadva. Kártyák: kész / hiba / megszakítva /
+  szünetel.
+- **Unity widget és kártyák** (`Sys/UnityLink.cs`, UDP 127.0.0.1:42070; a híd: `unity/OrbitBridge` – szerkesztő-szkript a VRChat
+  SDK `IVRCSdkBuilderApi` eseményeire): build kész / hiba, feltöltés % / kész / hiba; Build & Upload egy kártya.
+
 ## 1.19.0 – monitorkeret, Internet és FBTcal widget, finomabb mozgás, könnyebb képkockák (2026-11-28)
 
 - **Monitorkeret és árnyék** (`Panels/ScreenFrame.cs`, Look > Monitor frame / Monitor shadow): panelenként keret (3 mm), fény
