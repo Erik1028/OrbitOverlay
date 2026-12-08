@@ -504,6 +504,7 @@ public sealed partial class TerminalSkin : Win95Skin
         W95Icons.Id.Chat => "CHAT",
         W95Icons.Id.Theater => "CINE",
         W95Icons.Id.Camera => "CAM",
+        W95Icons.Id.Printer => "PRN",                 // (DOS's own name for it)
         W95Icons.Id.Mine => "*",
         W95Icons.Id.Flag => "F",
         W95Icons.Id.Info32 => "i",

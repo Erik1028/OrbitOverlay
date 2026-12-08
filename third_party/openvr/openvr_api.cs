@@ -6514,6 +6514,11 @@ public enum EBlockQueueCreationFlag
 	public bool bTracked;
 	public HmdVector3_t vGazeOrigin;
 	public HmdVector3_t vGazeTarget;
+	// (OrbitOverlay 12-08: the two fields SteamVR 2.18's openvr.h added - 40 bytes; an older SteamVR takes the 28 above: VrSession.ReadEyes)
+	public float flEyeOpenness0; //float[2] - indexed by EVREye: 0 fully closed, 1 fully open
+	public float flEyeOpenness1;
+	[MarshalAs(UnmanagedType.I1)]
+	public bool bEyeOpennessValid;
 }
 [StructLayout(LayoutKind.Sequential)] public struct DistortionCoordinates_t
 {

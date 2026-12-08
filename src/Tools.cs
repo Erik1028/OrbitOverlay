@@ -125,6 +125,8 @@ static partial class Tools
         data.SlimeVr = SlimeVrViewTools.Fake();         // made-up trackers: never SlimeVR's server (SlimeVrTest.cs)
         data.Net = NetViewTools.Fake();                 // a made-up evening's internet: nothing pinged (NetTest.cs)
         data.Fbt = FbtViewTools.Fake();                 // a made-up FBTcal, ready, two calibrations: nothing of FBTcal's read (FbtTest.cs)
+        data.Printer = PrinterViewTools.Fake();         // a made-up print, 45 %: never a printer (PrinterTest.cs)
+        data.Unity = UnityViewTools.Fake();             // a made-up upload, 62 %: never Unity (UnityTest.cs)
         var frng = new Random(3);
         for (int i = 0; i < VrStats.FrameHistory; i++)
         {
@@ -160,6 +162,8 @@ static partial class Tools
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "slimecare") return SlimeCareOnly(wrist, data, cfg, painter, gpu, dir);     // its put-on helper, charge plan (SlimeCareTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "net") return NetViewTools.Only(wrist, data, cfg, painter, gpu, dir);     // the Internet widget (NetTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "fbtcal") return FbtViewTools.Only(wrist, data, cfg, painter, gpu, dir);  // the FBTcal widget (FbtTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "printer") return PrinterViewTools.Only(wrist, data, cfg, painter, gpu, dir);     // the printer widget (PrinterTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "unity") return UnityViewTools.Only(wrist, data, cfg, painter, gpu, dir);         // the Unity widget (UnityTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "backdrops") return BackdropsOnly(cfg, painter, gpu, dir);    // theater's backdrops (ToolsBackdrops.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "citylife") return CityLifeOnly(cfg, painter, gpu, dir);     // Cyber's night city alive (CityLifeTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "ambilight") return AmbilightOnly(cfg, painter, gpu, dir);     // theater's glow (AmbilightTest.cs)
@@ -663,6 +667,17 @@ static partial class Tools
             NetViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the Internet widget and opened, on made-up reports
             if (tag == "") FbtViewTools.DataChecks(dir);                       // VRChat's calibrations and FBTcal's holds, its IK lines, the probe on a memory of its own
             FbtViewTools.Run(wrist, data, cfg, gpu, dir, tag);                // the FBTcal widget and opened, on made-up reports
+            if (tag == "")
+            {
+                // the reports' parsing, the made-up printer on 127.0.0.1 (MQTT and camera), the cards (in the pictures' culture)
+                var culture1 = System.Globalization.CultureInfo.CurrentCulture;
+                System.Globalization.CultureInfo.CurrentCulture = SnapCulture;
+                PrinterViewTools.DataChecks(dir);
+                System.Globalization.CultureInfo.CurrentCulture = culture1;
+            }
+            PrinterViewTools.Run(wrist, data, cfg, gpu, dir, tag);            // the printer widget and opened, on made-up reports
+            if (tag == "") UnityViewTools.DataChecks(dir);                     // the bridge's messages, the build card's wait, the cards, UDP on a port of its own
+            UnityViewTools.Run(wrist, data, cfg, gpu, dir, tag);              // the Unity widget and opened, on made-up reports
             // gallery 0's media widget (cells 0-2, row 2): a tap on its card, away from its button
             wcfg.Widgets = Gallery(0);
             wrist.Settle();
@@ -867,6 +882,8 @@ static partial class Tools
         OnThisDayTempsTools.PreviewSheet(dir);             // onthisday_temps_preview.png: both widgets in every style
         NetViewTools.PreviewSheet(dir);                    // net_preview.png: the Internet widget in every style
         FbtViewTools.PreviewSheet(dir);                    // fbt_preview.png: the FBTcal widget in every style
+        PrinterViewTools.PreviewSheet(dir);                // printer_preview.png: the printer widget in every style
+        UnityViewTools.PreviewSheet(dir);                  // unity_preview.png: the Unity widget in every style
         WeatherViewTools.SettingsChecks(view, ui, surf, ptr, painter, gpu, cfg, wrist, data, dir);     // its place and units in the settings
         ExtrasRun(wrist, kb, view, panelView, ui, surf, ptr, painter, gpu, cfg, data, host, dir);     // 1.14: alerts, B / Y twice, per game, share (ToolsExtras.cs)
         OverlapRun(wrist, kb, view, ui, surf, ptr, painter, cfg, data, gpu, dir);       // controls crossing each other, every tab in every style (ToolsOverlap.cs)

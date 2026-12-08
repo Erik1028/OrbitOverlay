@@ -37,6 +37,8 @@ public sealed class PanelData
     public SlimeCharge SlimeCharge;          // the charge plan's numbers: which tracker would not last the usual session (Sys/SlimeCharge.cs; null = none)
     public NetReport Net;                    // the internet: the router's and the internet's answers, the day's stalls (Sys/NetWatch.cs; null = not watched)
     public FbtReport Fbt;                    // FBTcal: ready / holding the pose / what is in the way, the day's calibrations (Sys/FbtWatch.cs; null = not watched)
+    public PrinterReport Printer;            // the 3D printer: its print, temperatures, camera picture (Sys/BambuLink.cs; null = not watched)
+    public UnityReport Unity;                // Unity's VRChat build / upload now, today's (Sys/UnityLink.cs; null = not listened to)
     public SessionRecap Recap;           // the last session's recap (the recap widget; null = none yet)
     public TodayLog.Snapshot Today;      // the day in VRChat, while the opened recap shows Today (Sys/TodayLog.cs; null = not read)
     public LumosLink Lamp;               // the room light through Lumos (Sys/RoomLights.cs; null = none)
@@ -205,6 +207,8 @@ public sealed partial class WristPanel : IPointerTarget, IDisposable
         if (SlimeChanged(d)) _dirty = true;          // SlimeVR: a new snapshot while it is open, the Body side's pose (WristSlimeBody.cs)
         if (NetChanged(d)) _dirty = true;            // the internet: a new second's answers (WristNet.cs)
         if (FbtChanged(d)) _dirty = true;            // FBTcal: its state changed (WristFbt.cs)
+        if (PrinterChanged(d)) _dirty = true;        // the printer: its words changed, a new picture where it shows (WristPrinter.cs)
+        if (UnityChanged(d)) _dirty = true;          // Unity: a build / upload step (WristUnity.cs)
         // motion is drawn at the headset's rate (it was 45 fps; laid-out text is kept now, a frame is ~1.5 ms)
         if (_dirty || now >= _nextDraw || Animating)
         {
@@ -628,5 +632,5 @@ public sealed partial class WristPanel : IPointerTarget, IDisposable
 
     public void GrabEnd() { _grabbing = false; }
 
-    public void Dispose() { DestroyOverlay(); Surf.Dispose(); Canvas95?.Dispose(); Volume.Dispose(); Mic.Dispose(); MixDispose(); PhotoDispose(); MtDispose(); }
+    public void Dispose() { DestroyOverlay(); Surf.Dispose(); Canvas95?.Dispose(); Volume.Dispose(); Mic.Dispose(); MixDispose(); PhotoDispose(); MtDispose(); PrinterDispose(); }
 }

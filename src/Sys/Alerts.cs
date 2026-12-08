@@ -210,6 +210,42 @@ public sealed class Alerts
         return _net = px;
     }
 
+    // the printer widget's cards (OrbitApp.Printer.cs): a printer's frame, its head over the bed and a print on it; a finished print's
+    // green dot, a failed / paused one's red
+    public enum PrinterMark { None, Done, Warn }
+    static readonly uint[][] _printer = new uint[3][];
+
+    public static uint[] PrinterIcon(PrinterMark mark)
+    {
+        if (_printer[(int)mark] != null) return _printer[(int)mark];
+        var px = Canvas();
+        Fill(px, 18, 16, 78, 80, Grey, 6);                  // the frame
+        Fill(px, 24, 22, 72, 74, Dark, 3);
+        Fill(px, 24, 33, 72, 38, Grey, 2);                  // the gantry
+        Fill(px, 41, 29, 55, 46, Grey, 2.5f);               // the head and its nozzle
+        Fill(px, 46, 46, 50, 50, Grey, 1);
+        Fill(px, 42, 55, 54, 64, 0xFFC9CEDD, 1.5f);        // the print
+        Fill(px, 28, 64, 68, 68, Grey, 1.5f);               // the bed
+        if (mark != PrinterMark.None) Fill(px, 62, 8, 86, 32, mark == PrinterMark.Done ? 0xFF4CD07D : Red, 12);
+        return _printer[(int)mark] = px;
+    }
+
+    // Unity's cards (OrbitApp.Unity.cs): a box with an arrow up out of it; done green, failed red
+    static readonly uint[][] _unityIcons = new uint[3][];
+
+    public static uint[] UnityIcon(PrinterMark mark)
+    {
+        if (_unityIcons[(int)mark] != null) return _unityIcons[(int)mark];
+        var px = Canvas();
+        Fill(px, 20, 52, 76, 78, Grey, 5);                  // the box
+        Fill(px, 26, 52, 70, 72, Dark, 3);
+        Fill(px, 44, 30, 52, 66, Grey, 2);                  // the arrow's stem
+        for (int i = 0; i < 9; i++)                         // its head
+            Fill(px, 48 - 2.2f * (i + 1), 22 + i * 1.6f, 48 + 2.2f * (i + 1), 23.6f + i * 1.6f, Grey);
+        if (mark != PrinterMark.None) Fill(px, 62, 8, 86, 32, mark == PrinterMark.Done ? 0xFF4CD07D : Red, 12);
+        return _unityIcons[(int)mark] = px;
+    }
+
     // the FBTcal widget's card (OrbitApp.Fbt.cs): a figure lying down, the red dot of a warning over it
     public static uint[] FbtIcon()
     {

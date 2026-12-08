@@ -401,6 +401,8 @@ public sealed partial class WristPanel
                 case "slimevr": Slime95(c, w, d, true, id); break;     // white on the glass
                 case "net": Net95(c, d, w, true); break;
                 case "fbtcal": Fbt95(c, d, w, true); break;
+                case "printer": Printer95(c, d, w, true); break;
+                case "unity": Unity95(c, d, w, true); break;
                 case "perf": Status95(d, new RectangleF(c.X, MathF.Floor(c.Y + (c.Height - 24) / 2), c.Width, 24)); break;
                 case "session":
                     string sv = SessionText(d);
@@ -769,6 +771,8 @@ public sealed partial class WristPanel
             case "slimevr": Slime95Detail(c, d); break;
             case "net": Net95Detail(c, d); break;
             case "fbtcal": Fbt95Detail(c, d); break;
+            case "printer": Printer95Detail(c, d); break;
+            case "unity": Unity95Detail(c, d); break;
             case "mixtape": Mixtape95Detail(c); break;        // (10-25: was missing - the window opened empty)
         }
     }

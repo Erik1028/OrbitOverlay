@@ -1,0 +1,17 @@
+{
+  "controller_type": "generic_hmd",
+  "action_manifest_version": 0,
+  "category": "steamvr_input",
+  "name": "Orbit defaults for any other headset",
+  "description": "Orbit overlay: where you look (SteamVR's eye tracking)",
+  "bindings": {
+    "/actions/orbit": {
+      "eyetracking": [
+        {
+          "output": "/actions/orbit/in/eyes",
+          "path": "/user/head/eyetracking"
+        }
+      ]
+    }
+  }
+}

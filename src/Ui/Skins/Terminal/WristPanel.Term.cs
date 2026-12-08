@@ -383,6 +383,7 @@ public sealed partial class WristPanel
         "dock" => "HEXPAD", "minesweeper" => "MINES", "mic" => "MIC", "notifications" => "NOTIFY", "buttons" => "BUTTONS",
         "photo" => "PHOTO", "weather" => "WTHR", "friends" => "WHO", "recap" => "LAST",
         "light" => "LIGHT", "rgb" => "RGB", "memory" => "MEMORY", "temps" => "SENSORS", "avatar" => "AVATAR", "slimevr" => "SLIME", "net" => "PING", "fbtcal" => "FBTCAL",
+        "printer" => "BAMBU", "unity" => "UNITY",
         _ => T.Up(id),
     };
 
@@ -479,6 +480,8 @@ public sealed partial class WristPanel
             case "slimevr": TSlime(c, w, d, id); break;         // `slimevr status` (WristSlimeVr.Term.cs)
             case "net": TNet(c, d, w); break;                    // `ping` (WristNet.cs)
             case "fbtcal": TFbt(c, d, w); break;                 // `fbtcal status` (WristFbt.cs)
+            case "printer": TPrinter(c, d, w); break;            // `bambu status` (WristPrinter.cs)
+            case "unity": TUnity(c, d, w); break;                // `unity status` (WristUnity.cs)
             case "perf":
                 if (c.Width >= 280) TStatus(d, c.X + 3, MathF.Floor(c.Y + (c.Height - 7) / 2), c.Width - 6, false);
                 else TPerfTwo(d, c);

@@ -50,6 +50,8 @@ public sealed partial class WristPanel
         "slimevr" => "slimevr",
         "net" => "net",
         "fbtcal" => "fbtcal",
+        "printer" => "printer",
+        "unity" => "unity",
         _ => null,
     };
 
@@ -218,6 +220,8 @@ public sealed partial class WristPanel
             case "slimevr": SlimeDetail(E, d); break;         // the trackers and SlimeVR's resets (WristSlimeVr.cs)
             case "net": NetDetail(c, d); break;               // the internet's last 10 minutes and the day's stalls (WristNet.cs)
             case "fbtcal": FbtDetail(c, d); break;            // FBTcal: what it means, the pose, the day's calibrations (WristFbt.cs)
+            case "printer": PrinterDetail(c, d); break;       // the printer: its picture, the print, the temperatures (WristPrinter.cs)
+            case "unity": UnityDetail(c, d); break;           // Unity: the build / upload now, today's (WristUnity.cs)
             case "mixtape": MixtapeDetail(E, d); break;       // the whole player (WristMixtape.cs)
         }
         _ui.Inert = inert;
@@ -679,6 +683,8 @@ public sealed partial class WristPanel
             case "slimevr": Slime95Detail(c, d); break;       // (WristSlimeVr.cs)
             case "net": Net95Detail(c, d); break;             // (WristNet.cs)
             case "fbtcal": Fbt95Detail(c, d); break;          // (WristFbt.cs)
+            case "printer": Printer95Detail(c, d); break;     // (WristPrinter.cs)
+            case "unity": Unity95Detail(c, d); break;         // (WristUnity.cs)
             case "mixtape": Mixtape95Detail(c); break;
         }
     }

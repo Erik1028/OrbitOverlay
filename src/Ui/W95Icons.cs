@@ -8,7 +8,7 @@ namespace Orbit;
 // whole-pixel sizes, never smoothed.
 public static class W95Icons
 {
-    public enum Id { Orbit, Clock, Moon, Gear, Center, Info32, Computer, ComputerOff, Folder, Note, RadioOff, RadioOn, Window, Layouts, Keyboard, Palette, Delete, Download, Dock, People, Chat, Theater, Mine, Flag, Hourglass, Camera, Network }
+    public enum Id { Orbit, Clock, Moon, Gear, Center, Info32, Computer, ComputerOff, Folder, Note, RadioOff, RadioOn, Window, Layouts, Keyboard, Palette, Delete, Download, Dock, People, Chat, Theater, Mine, Flag, Hourglass, Camera, Network, Printer }
 
     // k black  w white  s silver  g grey  n navy  b blue  t teal  c cyan  r red  m maroon
     // y yellow o olive  e green   l lime  p purple f fuchsia   . transparent
@@ -505,6 +505,25 @@ public static class W95Icons
             "kkkkkk....kkkkkk",
             "................",
         },
+        Id.Printer => new[]                 // the printer widget: the Printers folder's printer, a page coming out (1995 printed on paper)
+        {
+            "................",
+            "....kkkkkkkk....",
+            "....kwwwwwwk....",
+            "....kwkkkkwk....",
+            "....kwwwwwwk....",
+            "..kkkkkkkkkkkk..",
+            ".kwwwwwwwwwwwwk.",
+            ".ksssssssssslsk.",
+            ".kssssssssssssk.",
+            ".kggggggggggggk.",
+            ".kkkkkkkkkkkkkk.",
+            "...kwwwwwwwwk...",
+            "...kwkkkkkkwk...",
+            "...kwwwwwwwwk...",
+            "...kkkkkkkkkk...",
+            "................",
+        },
         Id.Mine => MineArt.Mine16,          // Minesweeper's own pictures (Mines.cs)
         Id.Flag => MineArt.Flag16,
         _ => new[] { "." },
@@ -527,7 +546,7 @@ public static class W95Icons
     }
 
     // (read from a table filled once: Map builds the picture's rows anew on every call - every icon of every frame did)
-    static readonly int[] _sizes = new int[(int)Id.Camera + 1];
+    static readonly int[] _sizes = new int[System.Enum.GetValues<Id>().Length];      // (every id: Network's was left out, made anew each call)
     public static int Size(Id id)
     {
         int i = (int)id;

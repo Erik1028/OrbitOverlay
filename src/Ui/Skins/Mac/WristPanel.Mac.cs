@@ -551,6 +551,8 @@ public sealed partial class WristPanel
             case "slimevr": Slime95Detail(c, d); break;
             case "net": Net95Detail(c, d); break;
             case "fbtcal": Fbt95Detail(c, d); break;
+            case "printer": Printer95Detail(c, d); break;
+            case "unity": Unity95Detail(c, d); break;
             case "mixtape": Mixtape95Detail(c); break;        // (10-25: was missing - the window opened empty)
         }
     }

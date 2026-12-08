@@ -1,0 +1,17 @@
+{
+  "controller_type": "remote_hmd",
+  "action_manifest_version": 0,
+  "category": "steamvr_input",
+  "name": "Orbit defaults for a headset on Steam Link",
+  "description": "Orbit overlay: where you look (SteamVR's eye tracking)",
+  "bindings": {
+    "/actions/orbit": {
+      "eyetracking": [
+        {
+          "output": "/actions/orbit/in/eyes",
+          "path": "/user/head/eyetracking"
+        }
+      ]
+    }
+  }
+}

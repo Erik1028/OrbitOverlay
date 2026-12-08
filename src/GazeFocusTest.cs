@@ -652,6 +652,7 @@ static class GazeFocusTools
         WarpChecks(gpu, dir, Want);
         EyeCursorChecks(gpu, dir, Want);
         EyeSpotChecks(Want);
+        EyeSteamVrTools.Checks(Want);         // SteamVR's own eye tracking: Steam Link, the Steam Frame (EyeSteamVrTest.cs)
         Log.Info($"focus: {(problems == 0 ? "every check as wanted" : $"{problems} checks NOT as wanted")}");
         return problems;
     }

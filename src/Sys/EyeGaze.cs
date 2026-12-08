@@ -31,6 +31,15 @@ namespace Orbit;
 // The calibration (Sys/EyeCalib.cs, Erik 10-24 - the tracker's look sat ~1 deg beside what he looked at): put on each reading's look
 // before anything else (the blink tests, RawDir, the smoothing, everything that reads HeadDir); TrackerDir keeps the look as the tracker
 // gave it - what a new calibration measures.
+// SteamVR's own eye tracking too (Erik 12-08: his partner's Steam Frame streams with Steam Link - there is no Virtual Desktop and no
+// map there): SteamVR Input's eyetracking action (VrSession.ReadEyes; Steam Link's "Share eye tracking data to other apps on this PC"
+// has to be on). It is asked when Virtual Desktop has given no new look for a moment - each frame while it answers, once a second while
+// it does not -, so Virtual Desktop's (both eyes, how sure each is) stays first where both are there. Its look is relative to the head
+// of the moment it was asked (SteamVrEyes.Head: the look goes back onto that same head - no Latency), its blink is how open the eyes
+// are (SteamVR 2.18+; without it no reading is gated as a blink). From there everything is the same: the calibration, the holds, the
+// smoothing.
+public enum EyeSource { None, VirtualDesktop, SteamVR }
+
 public sealed class EyeGaze : IDisposable
 {
     public const string MapName = "VirtualDesktop.BodyState";
@@ -93,7 +102,16 @@ public sealed class EyeGaze : IDisposable
     public Vector3 RawDir { get; private set; } = -Vector3.UnitZ;       // the last new look, unsmoothed, relative to the head
     public Vector3 TrackerDir { get; private set; } = -Vector3.UnitZ;   // ... as the tracker gave it (no calibration): what Calibrate measures
     public EyeCalibConfig Calib;                     // the calibration in use (OrbitApp, from GeneralConfig.EyeCalib; null: none)
-    public int PerSec { get; private set; }         // new readings a second (Virtual Desktop's own rate)
+    public int PerSec { get; private set; }         // new readings a second (Virtual Desktop's own rate; SteamVR's)
+    public EyeSource Source { get; private set; }   // where the last new look came from
+    public Matrix4x4 SampleHead { get; private set; } = Matrix4x4.Identity;     // SteamVR's look: the head it is relative to
+    // seconds the look is older than when it was first seen: Virtual Desktop's Latency; SteamVR's look is of the moment it was asked
+    public double LatencyNow => Source == EyeSource.SteamVR ? 0 : Latency;
+    // SteamVR's eye tracking (the app: VrSession.ReadEyes; null: not asked); SteamVrPresent: it gave a look a moment ago
+    public delegate bool SteamVrReader(out SteamVrEyes e);
+    public SteamVrReader SteamVr;
+    public bool SteamVrPresent { get; private set; }
+    public const double SteamVrAfter = 0.5;          // s with no new look from Virtual Desktop before SteamVR is asked
 
     Pose _pl, _pr;                                   // the last reading, to see a new one
     float _cl, _cr;
@@ -104,11 +122,16 @@ public sealed class EyeGaze : IDisposable
     bool _lids, _untracked;                          // the last new reading: shut lids / not a look (the tracker: not tracked, unsure)
     double _shutSince = -10;                         // when the lids shut (the first of a run of shut readings)
     Vector3 _lastLook = -Vector3.UnitZ;              // the last new reading's look, gated or not (ShutJumpCos)
+    double _vdNewAt = -10, _svrAt = -10, _svrNext;   // Virtual Desktop's last new reading; SteamVR's last look; when SteamVR is asked next
+    SteamVrEyes _svrLast;
+    bool _svrHave;
+
+    public string MapOf = MapName;                   // (the checks: a map of their own - never Virtual Desktop's real one)
 
     // --snapshot: a made-up look instead of the map
     public Func<(bool valid, Vector3 dir)> Fake;
 
-    // a frame: read the map (opened when it appears); now: Clock.Now
+    // a frame: Virtual Desktop's map (opened when it appears), else SteamVR's eyes; now: Clock.Now
     public void Update(double now, bool wanted)
     {
         Fresh = NewReading = false;
@@ -121,17 +144,29 @@ public sealed class EyeGaze : IDisposable
             if (v) HeadDir = RawDir = TrackerDir = Vector3.Normalize(d);
             return;
         }
-        if (!wanted) { Close(); Valid = false; return; }
-        if (_view == null)
+        if (!wanted) { Close(); Valid = false; SteamVrPresent = false; return; }
+        if (_view == null && now >= _nextTry)
         {
-            if (now < _nextTry) { Valid = false; return; }
             _nextTry = now + 5;
-            if (!Open()) { Valid = false; return; }
+            Open();
         }
-        FaceState s;
-        try { _view.Read(0, out s); }
-        catch (Exception) { Close(); Valid = false; return; }
-        Feed(s, now);
+        bool vd = false;
+        if (_view != null)
+        {
+            FaceState s;
+            vd = true;
+            try { _view.Read(0, out s); }
+            catch (Exception) { Close(); vd = false; s = default; }
+            if (vd) Feed(s, now);
+        }
+        // SteamVR's when Virtual Desktop gives no new look (none there, or the streamer runs without a headset of its own)
+        if (SteamVr != null && !(vd && now - _vdNewAt < SteamVrAfter) && now >= _svrNext)
+        {
+            if (SteamVr(out var e)) { _svrAt = now; FeedSteamVr(e, now); }
+            else _svrNext = now - _svrAt < 2 ? now : now + 1;          // (lost a moment: each frame; none: once a second)
+        }
+        SteamVrPresent = now - _svrAt < 2;
+        Tick(now);
     }
 
     // one read (the map's, or the checks' made-up one): a new look, or the last one held - until Hold once the tracker says not tracked,
@@ -144,33 +179,67 @@ public sealed class EyeGaze : IDisposable
         if (NewReading)
         {
             _have = true;
+            _vdNewAt = now;
+            _svrHave = false;                            // (SteamVR's next look is a new one, whatever it was before)
             _pl = s.LeftEyePose; _pr = s.RightEyePose;
             _cl = s.LeftEyeConfidence; _cr = s.RightEyeConfidence;
             _vbl = s.LeftEyeIsValid; _vbr = s.RightEyeIsValid;
             _count++;
             bool look = Take(s, out var dir, out var origin, out float conf);
-            var tracker = dir;
-            if (look && Calib != null) dir = EyeCalib.Apply(Calib, dir);        // (the calibration first: Sys/EyeCalib.cs)
-            _untracked = !look;
-            bool lids = look && Closed(s) && dir.Y > BlinkDownY;               // shut lids (looking far down they follow the look: a look)
-            if (lids && !_lids) _shutSince = now;
-            _lids = lids;
-            bool jump = look && Vector3.Dot(dir, _lastLook) < ShutJumpCos;
-            if (look) _lastLook = dir;
-            if (lids && (now - _shutSince < ShutMax || jump)) _closedAt = now;      // a blink (after ShutMax: only a reading thrown off)
-            else if (look && now - _closedAt >= BlinkTail)
-            {
-                RawDir = dir;
-                TrackerDir = tracker;
-                HeadDir = Smooth(dir, now);
-                HeadOrigin = origin;
-                Confidence = conf;
-                _lastGood = SampleAt = now;
-                Fresh = true;
-            }
+            Reading(look, dir, origin, conf, Closed(s), now, EyeSource.VirtualDesktop);
         }
+        Tick(now);
+    }
+
+    // one of SteamVR's (VrSession.ReadEyes, or the checks' made-up one): a new look when anything of it differs from the last (SteamVR
+    // repeats its last one until the next comes)
+    public void FeedSteamVr(in SteamVrEyes e, double now)
+    {
+        Fresh = false;
+        NewReading = !_svrHave || e.Dir != _svrLast.Dir || e.Origin != _svrLast.Origin || e.OpenL != _svrLast.OpenL || e.OpenR != _svrLast.OpenR;
+        if (NewReading)
+        {
+            (_svrHave, _svrLast) = (true, e);
+            _count++;
+            bool look = float.IsFinite(e.Dir.X) && e.Dir.Z < 0.2f;          // (a look behind you: not an eye)
+            var origin = e.Origin.LengthSquared() > 0.04f ? Vector3.Zero : e.Origin;
+            bool shut = e.OpenValid && 1 - e.OpenL >= BlinkAt && 1 - e.OpenR >= BlinkAt;
+            Reading(look, e.Dir, origin, 1, shut, now, EyeSource.SteamVR);
+            if (Fresh) SampleHead = e.Head;
+        }
+        Tick(now);
+    }
+
+    // a new reading of either: the calibration first, then the blink tests, then the look taken (and smoothed)
+    void Reading(bool look, Vector3 dir, Vector3 origin, float conf, bool shut, double now, EyeSource from)
+    {
+        var tracker = dir;
+        if (look && Calib != null) dir = EyeCalib.Apply(Calib, dir);        // (the calibration first: Sys/EyeCalib.cs)
+        _untracked = !look;
+        bool lids = look && shut && dir.Y > BlinkDownY;                     // shut lids (looking far down they follow the look: a look)
+        if (lids && !_lids) _shutSince = now;
+        _lids = lids;
+        bool jump = look && Vector3.Dot(dir, _lastLook) < ShutJumpCos;
+        if (look) _lastLook = dir;
+        if (lids && (now - _shutSince < ShutMax || jump)) _closedAt = now;      // a blink (after ShutMax: only a reading thrown off)
+        else if (look && now - _closedAt >= BlinkTail)
+        {
+            RawDir = dir;
+            TrackerDir = tracker;
+            HeadDir = Smooth(dir, now);
+            HeadOrigin = origin;
+            Confidence = conf;
+            _lastGood = SampleAt = now;
+            Source = from;
+            Fresh = true;
+        }
+    }
+
+    // a second's count of new readings; the look valid while one came lately (a blink, a stall: the last look a while longer)
+    void Tick(double now)
+    {
         if (now - _countAt >= 1) { PerSec = _count; _count = 0; _countAt = now; }
-        Valid = now - _lastGood < (_untracked ? Hold : HoldShut);      // a blink, a stall: the last look a while longer
+        Valid = now - _lastGood < (_untracked ? Hold : HoldShut);
     }
 
     // the same reading as the last one: Virtual Desktop has not written a new one since (exact: a new one always differs somewhere)
@@ -238,7 +307,7 @@ public sealed class EyeGaze : IDisposable
     {
         try
         {
-            _map = MemoryMappedFile.OpenExisting(MapName, MemoryMappedFileRights.Read);
+            _map = MemoryMappedFile.OpenExisting(MapOf, MemoryMappedFileRights.Read);
             _view = _map.CreateViewAccessor(0, Size, MemoryMappedFileAccess.Read);
             Log.Info("eyes: Virtual Desktop's eye tracking found");
             return true;

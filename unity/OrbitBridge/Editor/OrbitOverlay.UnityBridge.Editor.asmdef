@@ -1,0 +1,24 @@
+{
+    "name": "OrbitOverlay.UnityBridge.Editor",
+    "rootNamespace": "OrbitOverlay.Bridge",
+    "references": [
+        "VRC.SDKBase.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.vrchat.base",
+            "expression": "3.4.0",
+            "define": "ORBIT_VRCSDK"
+        }
+    ],
+    "noEngineReferences": false
+}

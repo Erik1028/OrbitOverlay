@@ -115,6 +115,13 @@ public static class WatchWidgets
         // its standing pose while VRChat calibrates, or what is in the way; the day's calibrations; a tap opens it and a button opens FBTcal's
         // own tab in the SteamVR dashboard (Sys/FbtWatch.cs, WristFbt.cs)
         new("fbtcal", "FBTcal", "FBTcal", WristPanel.FbtKindIcon, W95Icons.Id.People, new[] { (1, 1), (2, 1), (2, 2) }, 1),
+        // a Bambu Lab 3D printer on the LAN (Erik 11-28 "3D-nyomtató widget"): how far the print is, how long it still takes, the
+        // layer, the temperatures, a finished / failed / paused print with a card; its camera's picture on a 2x2 and in its opened view
+        // (Sys/BambuLink.cs, WristPrinter.cs)
+        new("printer", "3D printer", "Printer", WristPanel.PrinterKindIcon, W95Icons.Id.Printer, new[] { (1, 1), (2, 1), (2, 2) }, 1),
+        // Unity's VRChat build and upload (Erik 11-28 "3 is"): building, uploading and how far, done or failed; today's; the cards come
+        // without it too (Sys/UnityLink.cs - the bridge in the Unity project tells; WristUnity.cs)
+        new("unity", "Unity", "Unity", WristPanel.UnityKindIcon, W95Icons.Id.Hourglass, new[] { (1, 1), (2, 1), (2, 2) }, 1),
     };
 
     // what the editor offers: the dock only when Hexpad is there (set by the app)
@@ -131,9 +138,9 @@ public static class WatchWidgets
     public static int CategoryOf(string id) => id switch
     {
         "time" or "date" or "calendar" or "analog" or "timer" or "stopwatch" or "session" => 0,
-        "perf" or "graph" or "fps" or "reproj" or "gpu" or "cputime" or "vram" or "cpu" or "ram" or "battery" or "temps" or "slimevr" or "net" => 1,
+        "perf" or "graph" or "fps" or "reproj" or "gpu" or "cputime" or "vram" or "cpu" or "ram" or "battery" or "temps" or "slimevr" or "net" or "printer" => 1,
         "media" or "volume" or "mixer" or "mic" => 2,
-        "room" or "notifications" or "status" or "friends" or "recap" or "photo" or "memory" or "avatar" or "camera" or "fbtcal" => 3,
+        "room" or "notifications" or "status" or "friends" or "recap" or "photo" or "memory" or "avatar" or "camera" or "fbtcal" or "unity" => 3,
         "keyboard" or "desktops" or "recenter" or "layout" or "night" or "settings" or "theater" or "buttons" or "dock" or "light" or "rgb" => 4,
         _ => 5,
     };
@@ -439,6 +446,8 @@ public static class WatchWidgets
         ["slimevr"] = new[] { M, S, L },
         ["net"] = new[] { M, S, L },
         ["fbtcal"] = new[] { M, S, L },
+        ["printer"] = new[] { M, S, L },
+        ["unity"] = new[] { M, S, L },
     };
     static readonly Dictionary<string, (int W, int H)[]> _derived43 = new();
 

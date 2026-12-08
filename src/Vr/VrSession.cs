@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Valve.VR;
@@ -22,6 +23,34 @@ public struct HandState
 }
 
 // SteamVR connection: init/shutdown, device poses, SteamVR Input actions, events.
+// SteamVR's look of one moment (VrSession.ReadEyes; the checks make them up): relative to the head of that moment, Head
+public struct SteamVrEyes
+{
+    public Vector3 Origin, Dir;                 // the gaze ray: between the eyes, and where it looks (unit, -Z ahead), in the head
+    public float OpenL, OpenR;                  // 0 shut .. 1 open (OpenValid: the driver said)
+    public bool OpenValid;
+    public Matrix4x4 Head;                      // the head they were taken relative to
+
+    // VREyeTrackingData_t (in the tracking space) on the head of its moment; false when it is not a look (no ray, numbers that are not one)
+    public static bool From(in VREyeTrackingData_t d, in Matrix4x4 head, bool lids, out SteamVrEyes e)
+    {
+        e = default;
+        if (!Matrix4x4.Invert(head, out var inv)) return false;
+        var o = new Vector3(d.vGazeOrigin.v0, d.vGazeOrigin.v1, d.vGazeOrigin.v2);
+        var w = new Vector3(d.vGazeTarget.v0, d.vGazeTarget.v1, d.vGazeTarget.v2) - o;
+        float len = w.Length();
+        if (!float.IsFinite(len) || len < 1e-4f || !float.IsFinite(o.X + o.Y + o.Z)) return false;
+        var dir = Vector3.TransformNormal(w / len, inv);
+        if (!(dir.LengthSquared() > 0.5f)) return false;
+        e.Dir = Vector3.Normalize(dir);
+        e.Origin = Vector3.Transform(o, inv);
+        e.Head = head;
+        e.OpenValid = lids && d.bEyeOpennessValid && float.IsFinite(d.flEyeOpenness0) && float.IsFinite(d.flEyeOpenness1);
+        (e.OpenL, e.OpenR) = e.OpenValid ? (Math.Clamp(d.flEyeOpenness0, 0, 1), Math.Clamp(d.flEyeOpenness1, 0, 1)) : (1f, 1f);
+        return true;
+    }
+}
+
 public sealed class VrSession : IDisposable
 {
     public const uint InvalidIndex = OpenVR.k_unTrackedDeviceIndexInvalid;
@@ -44,6 +73,7 @@ public sealed class VrSession : IDisposable
     ulong _set;
     readonly ulong[] _pointer = new ulong[2], _click = new ulong[2], _grab = new ulong[2],
         _secondary = new ulong[2], _scroll = new ulong[2], _haptic = new ulong[2];
+    ulong _eyesAction;                   // SteamVR's own eye tracking (ReadEyes)
     bool _inputOk;
     readonly VRActiveActionSet_t[] _sets = new VRActiveActionSet_t[1];
     // Per hand: while its laser uses one of our panels, our action set on that hand runs at SteamVR's global overlay
@@ -218,6 +248,18 @@ public sealed class VrSession : IDisposable
         _inputOk = false;
         if (_in == null) { InputStatus = "IVRInput missing"; return; }
         var e = _in.SetActionManifestPath(path);
+        if (e != EVRInputError.None)
+        {
+            // a SteamVR older than the eyetracking action type (2.18): the same manifest without it (actions_noeyes.json) - the hands
+            // keep their buttons, the eyes come from Virtual Desktop alone
+            string alt = Path.Combine(Path.GetDirectoryName(path) ?? "", "actions_noeyes.json");
+            if (File.Exists(alt))
+            {
+                var e2 = _in.SetActionManifestPath(alt);
+                Log.Warn($"SetActionManifestPath: {e} - the manifest without the eye tracking action: {e2}");
+                if (e2 == EVRInputError.None) e = e2;
+            }
+        }
         if (e != EVRInputError.None) { InputStatus = "manifest: " + e; Log.Warn("SetActionManifestPath: " + e); return; }
         _in.GetActionSetHandle("/actions/orbit", ref _set);
         string[] side = { "left", "right" };
@@ -230,6 +272,7 @@ public sealed class VrSession : IDisposable
             _in.GetActionHandle($"/actions/orbit/in/scroll_{side[h]}", ref _scroll[h]);
             _in.GetActionHandle($"/actions/orbit/out/haptic_{side[h]}", ref _haptic[h]);
         }
+        _in.GetActionHandle("/actions/orbit/in/eyes", ref _eyesAction);
         _in.GetInputSourceHandle("/user/hand/left", ref _handSource[0]);
         _in.GetInputSourceHandle("/user/hand/right", ref _handSource[1]);
         _perHandFailed = false;
@@ -257,6 +300,110 @@ public sealed class VrSession : IDisposable
         _sets[0].ulActionSet = _set;
         _sets[0].nPriority = any ? OverlayGlobalPriority : 0;
         _in.UpdateActionState(_sets, size);
+    }
+
+    public string StringProp(uint dev, ETrackedDeviceProperty p)
+    {
+        var err = ETrackedPropertyError.TrackedProp_Success;
+        var sb = new System.Text.StringBuilder(64);
+        uint n = Sys.GetStringTrackedDeviceProperty(dev, p, sb, (uint)sb.Capacity, ref err);
+        return err == ETrackedPropertyError.TrackedProp_Success && n > 1 ? sb.ToString() : null;
+    }
+
+    // ---- SteamVR's own eye tracking (Erik 12-08: his partner's Steam Frame streams with Steam Link - no Virtual Desktop there, so no
+    // VirtualDesktop.BodyState map): SteamVR Input's "eyetracking" action (assets/actions.json), bound on the headset at
+    // /user/head/eyetracking (bindings_frame_hmd.json - the Steam Frame; bindings_remote_hmd.json - another headset on Steam Link;
+    // bindings_generic_hmd.json - SteamVR's fallback for a headset type without a binding of its own). Steam Link gives the eyes to other
+    // apps only with its setting "Share eye tracking data to other apps on this PC" (driver_vrlink / shareEyeTrackingData, off by
+    // default): SteamLinkShares, read every 5 s, says so in the settings. VREyeTrackingData_t is SteamVR 2.18's: 40 bytes, the look and
+    // how open each eye is; an older SteamVR refuses that size - the 28 bytes of the look alone are tried once then. ----
+    public const uint EyeDataSize = 40, EyeDataSizeOld = 28;
+    uint _eyeSize = (uint)Marshal.SizeOf<VREyeTrackingData_t>();
+    bool _eyeSizeTried;
+    readonly TrackedDevicePose_t[] _eyeHead = new TrackedDevicePose_t[1];
+    double _eyeInfoAt = double.NegativeInfinity;
+    public string HmdType { get; private set; }            // the headset's controller type: "frame_hmd" a Steam Frame, "remote_hmd" Steam Link's
+    public bool SteamLink => HmdType is "frame_hmd" or "remote_hmd";
+    public bool SteamLinkShares { get; private set; }       // Steam Link's "Share eye tracking data to other apps on this PC" is on
+    public EVRInputError EyeError { get; private set; }     // the last read's answer (the --eyetest's line)
+
+    // --inputtest: SteamVR asked as a background app of its own (not Orbit's app key - the running Orbit's input is not touched, nothing
+    // shows in the headset): the action manifest taken, its handles, one eye read, the headset's type and Steam Link's sharing
+    public static int InputTest(string manifest)
+    {
+        if (!RuntimeRunning()) { Log.Error("input test: SteamVR is not running"); return 2; }
+        var ie = EVRInitError.None;
+        OpenVR.Init(ref ie, EVRApplicationType.VRApplication_Background);
+        if (ie != EVRInitError.None) { Log.Error("input test: init " + ie); return 3; }
+        try
+        {
+            var input = OpenVR.Input;
+            var e = input.SetActionManifestPath(manifest);
+            ulong set = 0, eyes = 0, click = 0, pointer = 0;
+            input.GetActionSetHandle("/actions/orbit", ref set);
+            input.GetActionHandle("/actions/orbit/in/eyes", ref eyes);
+            input.GetActionHandle("/actions/orbit/in/click_right", ref click);
+            input.GetActionHandle("/actions/orbit/in/pointer_right", ref pointer);
+            var sets = new VRActiveActionSet_t[] { new() { ulActionSet = set } };
+            var ue = input.UpdateActionState(sets, (uint)Marshal.SizeOf<VRActiveActionSet_t>());
+            var d = new VREyeTrackingData_t();
+            var re = input.GetEyeTrackingDataRelativeToNow(eyes, ETrackingUniverseOrigin.TrackingUniverseStanding, 0, ref d, EyeDataSize);
+            var d0 = new VREyeTrackingData_t();
+            var re0 = input.GetEyeTrackingDataRelativeToNow(eyes, ETrackingUniverseOrigin.TrackingUniverseStanding, 0, ref d0, EyeDataSizeOld);
+            var perr = ETrackedPropertyError.TrackedProp_Success;
+            var sb = new System.Text.StringBuilder(64);
+            OpenVR.System.GetStringTrackedDeviceProperty(0, ETrackedDeviceProperty.Prop_ControllerType_String, sb, 64, ref perr);
+            var serr = EVRSettingsError.None;
+            bool share = OpenVR.Settings.GetBool("driver_vrlink", "shareEyeTrackingData", ref serr);
+            Log.Info($"input test: the manifest {e} ({manifest}); handles - the set {set != 0}, eyes {eyes != 0}, click {click != 0}, pointer {pointer != 0}; " +
+                     $"the action state {ue}; an eye read of {EyeDataSize} bytes: {re}, active {d.bActive}, valid {d.bValid}, tracked {d.bTracked}, openness " +
+                     $"{d.bEyeOpennessValid}; of {EyeDataSizeOld} bytes: {re0}; the headset '{sb}' ({perr}); Steam Link shares the eyes: {share} ({serr})");
+            return e == EVRInputError.None && set != 0 && eyes != 0 && click != 0 ? 0 : 1;
+        }
+        finally { OpenVR.Shutdown(); }
+    }
+
+    // every 5 s while eye tracking is wanted: what the headset is, whether Steam Link shares its eyes
+    public void EyeInfo(double now)
+    {
+        if (!Connected || now - _eyeInfoAt < 5) return;
+        _eyeInfoAt = now;
+        string t = StringProp(0, ETrackedDeviceProperty.Prop_ControllerType_String);
+        if (t != HmdType) { HmdType = t; Log.Info($"eyes: the headset is a '{t ?? "?"}'" + (SteamLink ? " (Steam Link)" : "")); }
+        bool share = false;
+        if (SteamLink)
+        {
+            var err = EVRSettingsError.None;
+            share = OpenVR.Settings?.GetBool("driver_vrlink", "shareEyeTrackingData", ref err) == true && err == EVRSettingsError.None;
+        }
+        if (share != SteamLinkShares && SteamLink) Log.Info("eyes: Steam Link shares the eyes with other apps: " + (share ? "on" : "off"));
+        SteamLinkShares = share;
+    }
+
+    // the look as SteamVR has it now: the gaze ray's origin and direction relative to the head of this moment (unpredicted: e.Head,
+    // the head it was turned into - the look goes back onto the same one, exactly), how open each eye is when the driver says.
+    // False: no eyes there - nothing bound (no eye tracking on this headset), not shared, the eyes not tracked now
+    public bool ReadEyes(out SteamVrEyes e)
+    {
+        e = default;
+        if (!Connected || _in == null || _eyesAction == 0) return false;
+        var d = new VREyeTrackingData_t();
+        var err = _in.GetEyeTrackingDataRelativeToNow(_eyesAction, ETrackingUniverseOrigin.TrackingUniverseStanding, 0, ref d, _eyeSize);
+        if (err is EVRInputError.InvalidParam or EVRInputError.BufferTooSmall && !_eyeSizeTried)
+        {
+            // (SteamVR 2.19.6 here, 12-08: InvalidParam for 40, None for 28 - the size is the one it refuses; from now on the 28)
+            _eyeSizeTried = true;
+            _eyeSize = EyeDataSizeOld;
+            d = new VREyeTrackingData_t();
+            err = _in.GetEyeTrackingDataRelativeToNow(_eyesAction, ETrackingUniverseOrigin.TrackingUniverseStanding, 0, ref d, EyeDataSizeOld);
+            Log.Info($"eyes: this SteamVR takes the eye data of {EyeDataSizeOld} bytes (the look without the lids): {err}");
+        }
+        EyeError = err;
+        if (err != EVRInputError.None || !d.bActive || !d.bValid) return false;
+        Sys.GetDeviceToAbsoluteTrackingPose(ETrackingUniverseOrigin.TrackingUniverseStanding, 0, _eyeHead);
+        if (!_eyeHead[0].bPoseIsValid) return false;
+        var head = MathUtil.FromHmd(_eyeHead[0].mDeviceToAbsoluteTracking);
+        return SteamVrEyes.From(d, head, _eyeSize >= EyeDataSize, out e);
     }
 
     public float FloatProp(uint dev, ETrackedDeviceProperty p, float fallback)

@@ -249,7 +249,7 @@ public sealed class GeneralConfig
     public bool RunAsAdmin { get; set; } = true;      // lets the VR mouse/keyboard reach admin windows
     public bool Notifications { get; set; } = true;   // XSOverlay-format notifications on UDP 42069
     public bool SmartCapture { get; set; } = true;    // full frame rate only for monitors you look / point at
-    public bool EyeTracking { get; set; } = true;     // the look from Virtual Desktop's eye tracking when it is there (Sys/EyeGaze.cs)
+    public bool EyeTracking { get; set; } = true;     // the look from the eye tracking when there is one: Virtual Desktop's, SteamVR's (Sys/EyeGaze.cs)
     public bool DimUnlooked { get; set; }             // the monitors you are not looking at (eye tracking) a little dimmer
     // the eye cursor (Vr/Laser.cs, with eye tracking): "follow" = the beam goes where your eyes are, the hand fine-tunes; "click" = a press on
     // a monitor while you look elsewhere on one turns the beam there; "off"
@@ -408,6 +408,10 @@ public sealed class Config
     public NetConfig Net { get; set; }                 // the Internet widget's cards, switched in its opened view (null = never switched: on)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FbtConfig Fbt { get; set; }                 // the FBTcal widget's card, switched in its opened view (null = never switched: on)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrinterConfig Printer { get; set; }         // the printer widget's printer, its protected access code, its cards (null = none set)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UnityConfig Unity { get; set; }             // Unity's build / upload cards, switched in the Unity widget's opened view (null = on)
 
     public static List<LayoutProfile> DefaultLayouts() => new()
     {

@@ -672,6 +672,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
             Spikes.Piece("vr: poses + input", vp); vp = System.Diagnostics.Stopwatch.GetTimestamp();
             // the look: the eyes while they are tracked, else the head (VrSession.Gaze)
             _eyes.Calib = C.General.EyeCalib;            // the calibration on each reading first (Sys/EyeCalib.cs; null: none)
+            _eyes.SteamVr ??= _vr.ReadEyes;              // SteamVR's own eye tracking: Steam Link, the Steam Frame (VrSession.ReadEyes)
+            if (C.General.EyeTracking) _vr.EyeInfo(now); // (every 5 s: the headset's type, Steam Link sharing its eyes - the settings' line)
             _eyes.Update(now, C.General.EyeTracking && _vr.HmdValid);
             _vr.EyesValid = _eyes.Valid && _vr.HmdValid;
             _vr.EyeRate = _eyes.PerSec;
@@ -681,13 +683,19 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
                 // pontosságán még lehetne javítani" - the cursor ran ahead of every head turn and slid back; EyeGaze.Latency). Once a
                 // reading: a look held through shut eyes (EyeGaze.HoldShut, 1.5 s) outlives the head poses VrSession keeps (~0.7 s) -
                 // looked up again it would turn with the head of 0.7 s ago
-                if (_eyeHeadFor != _eyes.SampleAt) { _eyeHeadFor = _eyes.SampleAt; _eyeHead = _vr.HeadAt(_eyes.SampleAt - EyeGaze.Latency); }
+                // (SteamVR's look is relative to the head of the moment it was asked: back onto that same head - Sys/EyeGaze.cs)
+                if (_eyeHeadFor != _eyes.SampleAt)
+                {
+                    _eyeHeadFor = _eyes.SampleAt;
+                    _eyeHead = _eyes.Source == EyeSource.SteamVR ? _eyes.SampleHead : _vr.HeadAt(_eyes.SampleAt - EyeGaze.Latency);
+                }
                 var head = _eyeHead;
                 _vr.Gaze = _eyes.WorldDir(head);
                 _vr.GazeOrigin = _eyes.WorldOrigin(head);
                 _vr.EyeRay = _eyes.RawWorldDir(head);
                 _vr.EyeRayNew = _eyes.Fresh;
-                if (_eyes.Fresh) _eyeLag.Add(_vr, _eyes.RawDir, _eyes.HeadOrigin, _eyes.SampleAt, now);     // (logs the real lag now and then)
+                if (_eyes.Fresh && _eyes.Source == EyeSource.VirtualDesktop)
+                    _eyeLag.Add(_vr, _eyes.RawDir, _eyes.HeadOrigin, _eyes.SampleAt, now);     // (logs Virtual Desktop's real lag now and then)
                 if (_eyes.Fresh && _eyeCalib.Showing) _eyeCalib.Feed(_eyes.TrackerDir, _eyes.HeadOrigin, head, now);   // (the tracker's own look)
             }
             else
@@ -862,6 +870,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         UpdateTemps(now);                   // the temperatures widget / the hot alert's sensors (OrbitApp.Temps.cs)
         UpdateNet(now);                     // the Internet widget's pings, its cards (OrbitApp.Net.cs)
         UpdateFbt(now);                     // the FBTcal widget: FBTcal's state, VRChat's calibrations (OrbitApp.Fbt.cs)
+        UpdatePrinter(now);                 // the printer widget: the 3D printer's print, its camera, its cards (OrbitApp.Printer.cs)
+        UpdateUnity(now);                   // Unity's VRChat builds and uploads: the cards, the Unity widget (OrbitApp.Unity.cs)
         Spikes.Piece("app: temperatures", ap); ap = System.Diagnostics.Stopwatch.GetTimestamp();
         UpdateAvatar(now);                  // the VRChat avatar's toggles (OrbitApp.Avatar.cs)
         Spikes.Piece("app: avatar", ap); ap = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2551,12 +2561,15 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         }
     }
 
-    // the settings' eye tracking line: is Virtual Desktop's there, are the eyes tracked now
+    // the settings' eye tracking line: is Virtual Desktop's there (or SteamVR's: Steam Link, the Steam Frame), are the eyes tracked now;
+    // a headset on Steam Link that does not share its eyes: the switch to turn on
     public string EyeStatus =>
         !C.General.EyeTracking ? Lang.T("off: the head's direction")
-        : !_vr.Connected ? Lang.T("Virtual Desktop's, while SteamVR runs")
-        : _vr.EyesValid ? Lang.T("your eyes are tracked")
+        : !_vr.Connected ? Lang.T("Virtual Desktop's or SteamVR's, while SteamVR runs")
+        : _vr.EyesValid ? Lang.T(_eyes.Source == EyeSource.SteamVR ? "your eyes are tracked (SteamVR)" : "your eyes are tracked")
         : _eyes.Present ? Lang.T("Virtual Desktop found, the eyes not tracked now")
+        : _vr.SteamLink && !_vr.SteamLinkShares ? Lang.T("Steam Link: turn on 'Share eye tracking data'")
+        : _vr.SteamLink ? Lang.T("Steam Link shares the eyes, none tracked now")
         : Lang.T("not found: Virtual Desktop, 'Forward tracking data' on");
 
     public string RoomStatus
@@ -2639,6 +2652,8 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _temps.Dispose();
         _net.Dispose();
         _fbt.Dispose();
+        _printer.Dispose();
+        _unity.Dispose();
         _slime.Dispose();
         _weather.Dispose();
         _lumos.Dispose();

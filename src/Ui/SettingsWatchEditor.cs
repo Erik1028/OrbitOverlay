@@ -439,12 +439,14 @@ public sealed partial class SettingsView
             if (sel != null && list.Contains(sel))
             {
                 // a clock: its designs first, then its look - both as one row of chips, so it all fits above Done
-                bool clock = WatchWidgets.VariantsOf(sel.Type) != null, lamp = sel.Type == "light";
+                bool clock = WatchWidgets.VariantsOf(sel.Type) != null, lamp = sel.Type == "light", printer = sel.Type == BambuLink.Kind;
                 float fy = FolderActions(ui, list, sel, rx, rw);      // a folder: Open folder, Rename... (SettingsView.Folder.cs)
                 if (clock) ClockDesigns(ui, sel, rx, 180, rw);
                 if (lamp) BulbRow(ui, rx, 180, rw);                 // the bulb Lumos is asked about (SettingsView.Lights.cs)
-                if (Theme.Cyber) CyberWidgetInfo(ui, sel, rx, (clock || lamp ? 268 : 200) + fy, rw);     // its Modern look does not apply (SettingsCyber.cs)
-                else WidgetLook(ui, list, sel, rx, (clock || lamp ? 250 : 182) + fy, rw, clock || lamp);
+                if (printer) PrinterRow(ui, rx, 180, rw);           // the printer and its access code (SettingsView.Printer.cs)
+                bool row = clock || lamp || printer;
+                if (Theme.Cyber) CyberWidgetInfo(ui, sel, rx, (row ? 268 : 200) + fy, rw);     // its Modern look does not apply (SettingsCyber.cs)
+                else WidgetLook(ui, list, sel, rx, (row ? 250 : 182) + fy, rw, row);
             }
         }
         // Undo / Redo beside Done (SettingsView.Undo.cs, Erik 10-23)
@@ -818,6 +820,7 @@ public sealed partial class SettingsView
                     }
                 }
                 if (sel.Type == "light") Bulb95Row(ui, 388, 348);       // the bulb Lumos is asked about (SettingsView.Lights.cs)
+                if (sel.Type == BambuLink.Kind) Printer95Row(ui, 388, 348);     // the printer and its access code (SettingsView.Printer.cs)
                 if (sel.Type == "avatar") Avatar95Row(ui, 388, 348);    // how many of the avatar's buttons, Choose... (SettingsView.Avatar.cs)
             }
             if (ui.Button95("we95.rm", new RectangleF(647, 321, 75, 23), "Re&move")) RemoveSelected(ui, list);

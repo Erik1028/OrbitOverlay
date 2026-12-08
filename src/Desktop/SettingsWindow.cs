@@ -34,6 +34,7 @@ public sealed class SettingsWindow : Form
         View.AskFile = (save, name, then) => BeginInvoke(new Action(() => AskFileDialog(save, name, then)));     // the watch editor's Share
         View.AskText = (title, prompt, text, then) => BeginInvoke(new Action(() => AskTextDialog(title, prompt, text, then)));     // the weather's place
         View.AskAccount = then => BeginInvoke(new Action(() => AskAccountDialog(then)));     // the bulb's Tapo account ("Go direct")
+        View.AskPrinter = (ip, serial, has, then) => BeginInvoke(new Action(() => AskPrinterDialog(ip, serial, has, then)));     // the printer's access code
         Text = "OrbitOverlay";
         Icon = icon;
         FormBorderStyle = FormBorderStyle.None;      // every style draws its own frame (ApplyStyle)
@@ -208,6 +209,73 @@ public sealed class SettingsWindow : Form
         catch (Exception e) { Log.Warn("account dialog: " + e.GetType().Name); kept = null; }
         finally { Native.KillTimer(Handle, ModalTimer); }
         try { then(kept); } catch (Exception e) { Log.Warn("account dialog: " + e.GetType().Name); }
+        Dirty = true;
+    }
+
+    // The printer's access code (the printer widget's row in the watch editor): its address and serial (filled in from the printer's own
+    // announcement), the code in a password box - read from the box's own window into a char array as OK is clicked (TextBox.Text would
+    // make it a string), protected at once (BambuLink.Protect), the array and the box cleared: only the protected code leaves here.
+    // Empty with a code kept: that one stays. OK checks what was typed and says what is wrong under the code.
+    void AskPrinterDialog(string ip, string serial, bool has, Action<SettingsView.PrinterAnswer> then)
+    {
+        SettingsView.PrinterAnswer answer = null;
+        Native.SetTimer(Handle, ModalTimer, 10, IntPtr.Zero);
+        try
+        {
+            using var font = new Font("Segoe UI", 9f);
+            using var f = new Form
+            {
+                Text = Lang.T("Bambu Lab printer"), FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false,
+                StartPosition = FormStartPosition.CenterParent, AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96),
+                ClientSize = new Size(420, 256), Font = font,
+            };
+            var label = new Label { Text = Lang.T("The printer's access code is on its screen: Settings > Network. The serial number can stay empty: the printer tells it. OrbitOverlay keeps the code protected for this Windows user, and only reads the printer's status - it never sends it a command."), Left = 12, Top = 10, Width = 396, Height = 62 };
+            var ipLabel = new Label { Text = Lang.T("IP address:"), Left = 12, Top = 87, Width = 100 };
+            var ipBox = new TextBox { Text = ip ?? "", Left = 116, Top = 84, Width = 292 };
+            var snLabel = new Label { Text = Lang.T("Serial number:"), Left = 12, Top = 119, Width = 100 };
+            var snBox = new TextBox { Text = serial ?? "", Left = 116, Top = 116, Width = 292 };
+            var codeLabel = new Label { Text = Lang.T("Access code:"), Left = 12, Top = 151, Width = 100 };
+            var code = new TextBox { Left = 116, Top = 148, Width = 292, UseSystemPasswordChar = true, MaxLength = 32 };
+            var note = new Label { Text = has ? Lang.T("Leave it empty to keep the code set.") : "", Left = 116, Top = 176, Width = 292, Height = 30, ForeColor = SystemColors.GrayText };
+            var ok = new Button { Text = Lang.T("OK"), Left = 252, Top = 218, Width = 75, Height = 26 };
+            var cancel = new Button { Text = Lang.T("Cancel"), DialogResult = DialogResult.Cancel, Left = 333, Top = 218, Width = 75, Height = 26 };
+            void Say(string s) { note.Text = Lang.T(s); note.ForeColor = Color.Firebrick; }
+            ok.Click += (_, _) =>
+            {
+                string a = ipBox.Text.Trim(), s = snBox.Text.Trim().ToUpperInvariant();
+                if (!System.Net.IPAddress.TryParse(a, out var addr) || addr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || a.Split('.').Length != 4)
+                { Say("That is not an IP address (like 192.168.1.105)."); return; }
+                bool snOk = s.Length == 0 || s.Length is >= 6 and <= 32;          // (empty: the printer's certificate tells it)
+                foreach (char ch in s) snOk &= char.IsAsciiLetterOrDigit(ch);
+                if (!snOk) { Say("The serial number: its letters and digits, as the printer shows it - or empty."); return; }
+                var (c, n) = BoxChars(code);
+                try
+                {
+                    if (n == 0 && !has) { Say("Type the access code."); return; }
+                    if (n > 0 && !BambuLink.CodeOk(c.AsSpan(0, n))) { Say("The access code: the characters the printer shows (8 of them)."); return; }
+                    string kept = null;
+                    if (n > 0)
+                    {
+                        var bytes = new byte[n];
+                        for (int i = 0; i < n; i++) bytes[i] = (byte)c[i];
+                        try { kept = BambuLink.Protect(bytes); }
+                        finally { Array.Clear(bytes); }
+                    }
+                    answer = new SettingsView.PrinterAnswer(addr.ToString(), s.Length == 0 ? null : s, kept);
+                    f.DialogResult = DialogResult.OK;
+                }
+                finally { Array.Clear(c); }
+            };
+            f.Controls.AddRange(new Control[] { label, ipLabel, ipBox, snLabel, snBox, codeLabel, code, note, ok, cancel });
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            f.ShowDialog(this);
+            code.Clear();
+        }
+        catch (Exception e) { Log.Warn("printer dialog: " + e.GetType().Name); answer = null; }
+        finally { Native.KillTimer(Handle, ModalTimer); }
+        if (answer != null)
+            try { then(answer); } catch (Exception e) { Log.Warn("printer dialog: " + e.GetType().Name); }
         Dirty = true;
     }
 
