@@ -37,7 +37,7 @@ public static class WatchFolders
     // is this kind among these widgets (a folder's: one level, folders hold no folders)
     public static bool Has(List<WatchWidget> list, string type)
     {
-        foreach (var w in list) if (w?.Type == type) return true;
+        foreach (var w in list) if (w?.Type == type || WatchStack.Covers(w, type)) return true;
         return false;
     }
 

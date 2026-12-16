@@ -300,8 +300,12 @@ public sealed class AlertsConfig
 
     public const int HotDefault = 85;
     [JsonIgnore] public int HotLimit => HotC ?? HotDefault;
+    // the memory guard (Sys/MemoryGuard.cs, 1.21): null = on; false only typed into the config (the settings pages have no room left)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Memory { get; set; }
+    [JsonIgnore] public bool MemoryOn => Memory != false;
 
-    public bool IsDefault => Battery && BatteryPct == 15 && !Fps && FpsPct == 80 && !Hot && HotLimit == HotDefault;
+    public bool IsDefault => Battery && BatteryPct == 15 && !Fps && FpsPct == 80 && !Hot && HotLimit == HotDefault && Memory == null;
 }
 
 // The eye tracking's calibration (Sys/EyeCalib.cs, Erik 10-24): the look's yaw and pitch in the head corrected as yaw' = Xx yaw + Xy pitch

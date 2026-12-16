@@ -137,9 +137,19 @@ public sealed class Alerts
         Timeout = 6, Volume = 0.8f, Icon = Theme.Classic ? null : HotIcon(),
     };
 
+    // the memory guard (Sys/MemoryGuard.cs): what is left of the commit limit, and what uses the most
+    public static Notification MemoryCard(MemLevel level, float free, float limit, MemoryGuard.User[] top) => new()
+    {
+        Source = "Memory",
+        Title = Lang.F(level == MemLevel.Critical ? "Memory almost gone: {0:0.0} GB left" : "Memory running low: {0:0.0} GB left", free),
+        Content = MemoryGuard.Biggest(top, 2) is { } big ? Lang.F("Using the most: {0}", big)
+            : Lang.F("Of {0:0} GB (RAM and page file). Programs crash when it runs out.", limit),
+        Timeout = level == MemLevel.Critical ? 12 : 8, Volume = 0.8f, Icon = Theme.Classic ? null : MemoryIcon(),
+    };
+
     // ---- the cards' icons (NotificationListener.IconSize square, premultiplied BGRA), drawn once ----
 
-    static uint[] _battery, _fps, _hot, _net, _fbt;
+    static uint[] _battery, _fps, _hot, _net, _fbt, _mem;
     const uint Red = 0xFFFF5A5A, Grey = 0xFF8A90A6, Dark = 0xFF1D2132;
 
     static uint[] Canvas()
@@ -258,6 +268,19 @@ public sealed class Alerts
         Fill(px, 12, 70, 84, 73, Grey, 1.5f);               // the bed
         Fill(px, 60, 18, 80, 38, Red, 10);                  // the warning
         return _fbt = px;
+    }
+
+    // a memory stick: its chips, the last of them red, its contacts under it
+    public static uint[] MemoryIcon()
+    {
+        if (_mem != null) return _mem;
+        var px = Canvas();
+        Fill(px, 12, 30, 84, 66, Grey, 4);                  // the board
+        Fill(px, 16, 34, 80, 62, Dark, 2);
+        for (int i = 0; i < 4; i++) Fill(px, 20 + i * 15, 38, 31 + i * 15, 54, i == 3 ? Red : Grey, 2);       // the chips
+        for (int i = 0; i < 9; i++) Fill(px, 16 + i * 7.5f, 66, 20 + i * 7.5f, 74, Grey, 1);                 // the contacts
+        Fill(px, 46, 66, 50, 74, Dark);                     // the key
+        return _mem = px;
     }
 
     // a thermometer, its red column up to the top

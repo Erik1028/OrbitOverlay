@@ -227,8 +227,34 @@ public sealed partial class WristPanel
             peak = MathF.Max(peak, v);
         }
         var g = new RectangleF(c.X, c.Y + ph + 12, c.Width, c.Bottom - c.Y - ph - 12);
+        // the memory opened: what uses the most of it in the graph's place (the memory guard's list), cyan bars
+        if (_open?.Type == "ram")
+        {
+            MemoryViewAt = Clock.Now;
+            if (d.Memory?.Top is { Length: > 0 } top)
+            {
+                CyPlate(g, "Using the most memory", null, CyG);
+                var lb = RectangleF.FromLTRB(g.X + 14, g.Y + 40, g.Right - 14, g.Bottom - 10);
+                int rows = Math.Min(top.Length, 4);
+                float rh = MathF.Min(38, lb.Height / 4);
+                for (int i = 0; i < rows; i++)
+                {
+                    float ry = lb.Y + i * rh;
+                    _p.Text(Ellipsize(top[i].Upper, lb.Width - 110, 15, FontWeight.SemiBold, CyberHud.Mono), new RectangleF(lb.X, ry, lb.Width - 110, rh - 10),
+                        CyW, 15, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, CyberHud.Mono);
+                    _p.Text(top[i].Text, new RectangleF(lb.Right - 110, ry, 110, rh - 10), CyG, 15, FontWeight.SemiBold, TextAlignment.Trailing, ParagraphAlignment.Center,
+                        CyberHud.Mono);
+                    var bar = new RectangleF(lb.X, ry + rh - 9, lb.Width, 4);
+                    _p.Fill(bar, CyberHud.Track);
+                    _p.Fill(new RectangleF(bar.X, bar.Y, MathF.Max(4, bar.Width * Math.Clamp(top[i].Gb / MathF.Max(0.01f, top[0].Gb), 0, 1)), 4),
+                        i == 0 && d.Memory.Level != MemLevel.Ok ? CyR : CyC);
+                }
+                return;
+            }
+        }
         var culture = CultureInfo.CurrentCulture;
-        string note = Stats.CpuCount > 0 ? (Lang.F("avg {0:0}%", avg * 100) + " · " + Lang.F("peak {0:0}%", peak * 100)).ToUpper(culture) : null;
+        string note = Stats.CpuCount > 0 ? _sdCyNote.Of((MathF.Round(avg * 100), MathF.Round(peak * 100)),
+            static v => (Lang.F("avg {0:0}%", v.Item1) + " · " + Lang.F("peak {0:0}%", v.Item2)).ToUpper(CultureInfo.CurrentCulture)) : null;
         CyPlate(g, "CPU, last minute", note, CyG);
         var b = RectangleF.FromLTRB(g.X + 14, g.Y + 40, g.Right - 14, g.Bottom - 14);
         _p.Fill(new RectangleF(b.X, b.Bottom, b.Width, 1), CyberHud.Line);

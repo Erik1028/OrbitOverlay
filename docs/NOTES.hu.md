@@ -196,6 +196,24 @@ dotnet publish -c Release -o dist
   és a billentyűzetet számolja; az Orbit saját lebegő beállításpanelje nem (Erik: a DXOverlay
   elindult, amikor csak a beállításokat nyitotta meg).
 
+## 1.21.0 – Intelligens köteg és Memóriaőr (2026-12-16)
+
+- **Intelligens köteg** (`stack`, Erik 12-12 „esetleg az 1-est”, 12-16 „mehet mind 2”; `Panels/WristStack.cs`): egy 2×1-es
+  kártya, ami azt mutatja, ami épp számít – kevés memória 130 / lejárt időzítő 120 / szünetelő vagy hibás nyomtatás 110 /
+  hibás build vagy feltöltés 105 (ezek azonnal); nyomtatás 100, Unity build / feltöltés 95, kész nyomtatás (30 percig) 90,
+  kész build / feltöltés (10 percig) 85, időzítő 80, stopper 70, szóló zene 50; különben az óra. Új választás 1,5 s után
+  vált (felcsúszik), váltáskor pöttyök a jobb szélen. A kiválasztott fajta proxy-widgetként rajzolódik (a saját kártyája,
+  kinézete, koppintásra a saját nézete). A kar a kártya fölött lapoz (le: következő, fel: előző), a választás 30 s-ig vagy
+  egy új legfontosabbig marad. A szerkesztőben választható, mit mutathat (`WatchWidget.Items`; mind = null). Amit mutathat,
+  az a lapon lévőnek számít (`WatchStack.Covers`): a forrásai futnak.
+- **Memóriaőr** (Erik 12-16; `Sys/MemoryGuard.cs`, `OrbitApp.Memory.cs`): a Windows commit-korlátja (RAM + lapozófájl;
+  11-07-én és 11-12-én ez fogyott el, és minden összeomlott) 2 s-onként `GlobalMemoryStatusEx`-szel. Kevés: a korlát 10 %-a
+  alatt (min. 6 GB), kritikus: 4 % alatt (min. 2,5 GB), 2 GB / 1 GB visszaúttal. Kártya + rezgés VR-ben: kevésnél egyszer,
+  kritikusnál újra és 5 percenként; mit használ a legtöbbet (folyamatlista név szerint összegezve, saját szálon, csak ha
+  kevés vagy nyitva a memória nézete). A RAM widget ilyenkor a maradékot mutatja sárgán / pirosan, a megnyitott nézete a
+  listát (minden stílusban; XP-ben a Feladatkezelő „Commit Charge” doboza). `General.Alerts.Memory: false` kapcsolja ki
+  (a beállítások oldalain nincs több hely).
+
 ## 1.20.1 – Steam Frame: a ravasz könnyen kattint (2026-12-08)
 
 - A párja: „nagyon erősen kell benyomni a triggert hogy kattintson”. A `bindings_frame_controller.json` ravasza „trigger”

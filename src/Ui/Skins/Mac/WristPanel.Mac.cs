@@ -537,7 +537,7 @@ public sealed partial class WristPanel
                 m.EtchedLine(_p, c.X, c.Right, c.Bottom - 19);
                 StatusMac(d, new RectangleF(c.X + 2, c.Bottom - 15, c.Width - 4, 14));
                 break;
-            case "system": SystemMacDetail(c); break;
+            case "system": SystemMacDetail(c, d); break;
             case "volume": Volume95Detail(c); break;
             case "mixer": Mixer95Detail(c); break;
             case "notifications": Notes95Detail(c, d); break;
@@ -581,11 +581,25 @@ public sealed partial class WristPanel
     }
 
     // the CPU over the last minute as black bars on white (a Mac performance window), the memory under it
-    void SystemMacDetail(RectangleF c)
+    void SystemMacDetail(RectangleF c, PanelData d)
     {
         var g = new RectangleF(c.X, c.Y, c.Width, c.Height - 44);
         Mac.Well(_p, g);
         var gi = RectangleF.Inflate(g, -3, -3);
+        var mg = d.Memory;
+        bool low = mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0;
+        if (MemoryTop(d) is { } top) MemoryList95(top, RectangleF.Inflate(gi, -4, -2), 16, MacBlack);       // the memory opened: what uses the most
+        else MacCpuGraph(gi);
+        float frac = low ? Math.Clamp(mg.UsedGB / mg.LimitGB, 0, 1) : Stats.RamTotalGB > 0 ? Stats.RamUsedGB / Stats.RamTotalGB : 0;
+        _ui.Text95(low ? _sd95Low.Of((mg.FreeGB, mg.LimitGB), static v => Lang.F("Memory low: {0:0.0} GB left of {1:0} GB", v.Item1, v.Item2))
+            : Stats.RamTotalGB > 0 ? _sd95Mem.Of((Stats.RamUsedGB, Stats.RamTotalGB), static v => Lang.F("Memory: {0:0.0} of {1:0} GB", v.Item1, v.Item2)) : "Memory: --",
+            new RectangleF(c.X, c.Bottom - 38, c.Width, 15), MacBlack, low);
+        _ui.Progress95(new RectangleF(c.X, c.Bottom - 20, c.Width, 14), frac, low ? 0xFFCC0000 : Theme.W95Navy);
+    }
+
+    // the last minute of CPU load in the well, its number at the top left
+    void MacCpuGraph(RectangleF gi)
+    {
         for (float gy = gi.Y + 16; gy < gi.Bottom; gy += 12) MacSkin.DotsH(_p, gi.X, gi.Right, gy, MacSkin.Grey3, 3);
         float step = gi.Width / SystemStats.History;
         for (int i = 0; i < Stats.CpuCount; i++)
@@ -595,12 +609,9 @@ public sealed partial class WristPanel
             _p.Fill(new RectangleF(MathF.Floor(gi.Right - (Stats.CpuCount - i) * step), gi.Bottom - hh, MathF.Max(1, MathF.Ceiling(step) - 1), hh),
                 Stats.CpuHistory[idx] > 0.85f ? 0xFFCC0000 : Theme.W95Navy);
         }
-        string cpuLabel = Stats.Cpu >= 0 ? $"CPU: {Stats.Cpu * 100:0}%" : "CPU: --";
+        string cpuLabel = Stats.Cpu >= 0 ? _sdMacCpu.Of(MathF.Round(Stats.Cpu * 100), static v => $"CPU: {v:0}%") : "CPU: --";
         float lw = _ui.Width95(cpuLabel, true);
         _p.Fill(new RectangleF(gi.X, gi.Y, lw + 8, 14), MacWhite);
         _ui.Text95(cpuLabel, new RectangleF(gi.X + 3, gi.Y + 1, lw + 4, 13), MacBlack, true);
-        float frac = Stats.RamTotalGB > 0 ? Stats.RamUsedGB / Stats.RamTotalGB : 0;
-        _ui.Text95(Stats.RamTotalGB > 0 ? Lang.F("Memory: {0:0.0} of {1:0} GB", Stats.RamUsedGB, Stats.RamTotalGB) : "Memory: --", new RectangleF(c.X, c.Bottom - 38, c.Width, 15));
-        _ui.Progress95(new RectangleF(c.X, c.Bottom - 20, c.Width, 14), frac, Theme.W95Navy);
     }
 }

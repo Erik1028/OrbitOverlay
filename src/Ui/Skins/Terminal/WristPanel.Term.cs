@@ -897,7 +897,7 @@ public sealed partial class WristPanel
                 TGraph(d.Vr, new RectangleF(c.X, c.Y, c.Width, c.Height - 20), true);
                 TStatus(d, c.X, c.Bottom - 9, c.Width, true);
                 break;
-            case "system": TSystemDetail(c); break;
+            case "system": TSystemDetail(c, d); break;
             case "clock":
                 var left = new RectangleF(c.X, c.Y, 160, c.Height);
                 _ui.Group95(left, "Date");
@@ -1029,25 +1029,51 @@ public sealed partial class WristPanel
     }
 
     // top: the CPU over the last minute as columns; the memory as a bar
-    void TSystemDetail(RectangleF c)
+    void TSystemDetail(RectangleF c, PanelData d)
     {
         var g = new RectangleF(c.X, c.Y + 12, c.Width, c.Height - 44);
-        TCaps(Stats.Cpu >= 0 ? $"CPU {Stats.Cpu * 100:0}%" : "CPU --", c.X, c.Y + 1, T.INK);
-        TCapsR("LAST 60 S", c.Right, c.Y + 1, T.DIM);
+        var top = MemoryTop(d);
+        if (top != null)
+        {
+            TCaps("TOP MEMORY", c.X, c.Y + 1, T.INK);
+            TCapsR("PRIVATE", c.Right, c.Y + 1, T.DIM);
+        }
+        else
+        {
+            TCaps(Stats.Cpu >= 0 ? _sdTermCpu.Of(MathF.Round(Stats.Cpu * 100), static v => $"CPU {v:0}%") : "CPU --", c.X, c.Y + 1, T.INK);
+            TCapsR("LAST 60 S", c.Right, c.Y + 1, T.DIM);
+        }
         T.Box(_p, g, T.FRAME);
         var gi = RectangleF.Inflate(g, -2, -2);
-        for (float gy = gi.Y + 8; gy < gi.Bottom; gy += 10) T.Dashes(_p, gi.X, gi.Right, gy, T.FAINT);
-        float step = gi.Width / SystemStats.History;
-        for (int i = 0; i < Stats.CpuCount; i++)
+        if (top != null)
         {
-            int idx = (Stats.CpuHead - Stats.CpuCount + i + SystemStats.History) % SystemStats.History;
-            float h = MathF.Max(1, MathF.Round(Stats.CpuHistory[idx] * gi.Height));
-            _p.Fill(new RectangleF(MathF.Floor(gi.Right - (Stats.CpuCount - i) * step), gi.Bottom - h, MathF.Max(1, MathF.Ceiling(step) - 1), h), T.INK);
+            // the memory opened: what uses the most, a line each (the biggest lit)
+            for (int i = 0; i < top.Length; i++)
+            {
+                float y = gi.Y + 6 + i * 14;
+                if (y + 10 > gi.Bottom) break;
+                TCaps(top[i].Upper, gi.X + 4, y, i == 0 ? T.INK : T.MID);
+                TCapsR(top[i].Short, gi.Right - 4, y, i == 0 ? T.INK : T.MID);
+            }
         }
-        float frac = Stats.RamTotalGB > 0 ? Stats.RamUsedGB / Stats.RamTotalGB : 0;
-        string mem = Stats.RamTotalGB > 0 ? $"MEM {Stats.RamUsedGB:0.0}/{Stats.RamTotalGB:0}G" : "MEM --";
-        TCaps(mem, c.X, c.Bottom - 22, T.INK);
-        TBar(c.X, c.Bottom - 10, (int)((c.Width + 1) / 6) - 2, frac, frac > 0.9f);
+        else
+        {
+            for (float gy = gi.Y + 8; gy < gi.Bottom; gy += 10) T.Dashes(_p, gi.X, gi.Right, gy, T.FAINT);
+            float step = gi.Width / SystemStats.History;
+            for (int i = 0; i < Stats.CpuCount; i++)
+            {
+                int idx = (Stats.CpuHead - Stats.CpuCount + i + SystemStats.History) % SystemStats.History;
+                float h = MathF.Max(1, MathF.Round(Stats.CpuHistory[idx] * gi.Height));
+                _p.Fill(new RectangleF(MathF.Floor(gi.Right - (Stats.CpuCount - i) * step), gi.Bottom - h, MathF.Max(1, MathF.Ceiling(step) - 1), h), T.INK);
+            }
+        }
+        var mg = d.Memory;
+        bool low = mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0;
+        float frac = low ? Math.Clamp(mg.UsedGB / mg.LimitGB, 0, 1) : Stats.RamTotalGB > 0 ? Stats.RamUsedGB / Stats.RamTotalGB : 0;
+        string mem = low ? _sdTermLow.Of((mg.FreeGB, mg.LimitGB), static v => $"MEM LOW: {v.Item1:0.0}G LEFT OF {v.Item2:0}G")
+            : Stats.RamTotalGB > 0 ? _sdTermMem.Of((Stats.RamUsedGB, Stats.RamTotalGB), static v => $"MEM {v.Item1:0.0}/{v.Item2:0}G") : "MEM --";
+        TCaps(mem, c.X, c.Bottom - 22, low ? T.HOT : T.INK);
+        TBar(c.X, c.Bottom - 10, (int)((c.Width + 1) / 6) - 2, frac, low || frac > 0.9f);
     }
 
     // ---- Minesweeper as a text-mode game ----

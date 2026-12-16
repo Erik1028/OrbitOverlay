@@ -30,7 +30,7 @@ public sealed partial class WristPanel
             case "clock": ClockDetailXp(c, now); break;
             case "calendar": CalendarDetailXp(c, now); break;
             case "perf": PerfDetailXp(c, d); break;
-            case "system": SystemDetailXp(c); break;
+            case "system": SystemDetailXp(c, d); break;
             case "media": MediaDetailXp(c, d); break;
         }
     }
@@ -128,13 +128,46 @@ public sealed partial class WristPanel
     }
 
     // the CPU: its usage meter and history; the physical memory
-    void SystemDetailXp(RectangleF c)
+    void SystemDetailXp(RectangleF c, PanelData d)
     {
         float topH = c.Height - 50;
         var meter = new RectangleF(c.X, c.Y, 74, topH);
         _ui.Group95(meter, "CPU Usage");
         MeterXp(new RectangleF(meter.X + 8, meter.Y + 16, meter.Width - 16, meter.Height - 23), Stats.Cpu, Stats.Cpu >= 0 ? $"{Stats.Cpu * 100:0} %" : "--");
         var hist = new RectangleF(meter.Right + 6, c.Y, c.Right - meter.Right - 6, topH);
+        if (MemoryTop(d) is { } top)            // the memory opened: what uses the most, in the history's place
+        {
+            _ui.Group95(hist, "Memory Usage");
+            MemoryList95(top, new RectangleF(hist.X + 10, hist.Y + 18, hist.Width - 20, hist.Height - 24), 17, Blk95);
+        }
+        else CpuHistoryXp(hist);
+        var mg = d.Memory;
+        if (mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0)
+        {
+            // memory low: XP's Commit Charge box (the limit is the RAM and the page file), the usage in its warning colour
+            TotalsXp(new RectangleF(c.X, c.Bottom - 46, c.Width, 46), "Commit Charge (GB)", new (string, string, uint)[]
+            {
+                ("Total", $"{mg.UsedGB:0.0}", Blk95),
+                ("Limit", $"{mg.LimitGB:0.0}", Blk95),
+                ("Remaining", $"{mg.FreeGB:0.0}", mg.Level == MemLevel.Critical ? XpBad : XpWarn),
+                ("Usage", $"{mg.UsedGB / mg.LimitGB * 100:0}%", mg.Level == MemLevel.Critical ? XpBad : XpWarn),
+            });
+            return;
+        }
+        bool ram = Stats.RamTotalGB > 0;
+        float used = Stats.RamUsedGB, total = Stats.RamTotalGB;
+        TotalsXp(new RectangleF(c.X, c.Bottom - 46, c.Width, 46), "Physical Memory (GB)", new (string, string, uint)[]
+        {
+            ("Total", ram ? $"{total:0.0}" : "--", Blk95),
+            ("Available", ram ? $"{Math.Max(0, total - used):0.0}" : "--", Blk95),
+            ("In use", ram ? $"{used:0.0}" : "--", Blk95),
+            ("Usage", ram ? $"{used / total * 100:0}%" : "--", ram && used > total * 0.9f ? XpWarn : Blk95),
+        });
+    }
+
+    // Task Manager's CPU history: the grid moving with the samples, the line
+    void CpuHistoryXp(RectangleF hist)
+    {
         _ui.Group95(hist, "CPU Usage History");
         var gr = new RectangleF(hist.X + 8, hist.Y + 16, hist.Width - 16, hist.Height - 23);
         var g = RectangleF.Inflate(gr, -1, -1);
@@ -156,15 +189,6 @@ public sealed partial class WristPanel
             px = x; py = y;
         }
         WellXp(gr);
-        bool ram = Stats.RamTotalGB > 0;
-        float used = Stats.RamUsedGB, total = Stats.RamTotalGB;
-        TotalsXp(new RectangleF(c.X, c.Bottom - 46, c.Width, 46), "Physical Memory (GB)", new (string, string, uint)[]
-        {
-            ("Total", ram ? $"{total:0.0}" : "--", Blk95),
-            ("Available", ram ? $"{Math.Max(0, total - used):0.0}" : "--", Blk95),
-            ("In use", ram ? $"{used:0.0}" : "--", Blk95),
-            ("Usage", ram ? $"{used / total * 100:0}%" : "--", ram && used > total * 0.9f ? XpWarn : Blk95),
-        });
     }
 
     // Task Manager's totals: a group box of name / value pairs in two columns, the values right-aligned

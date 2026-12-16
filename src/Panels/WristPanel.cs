@@ -39,6 +39,7 @@ public sealed class PanelData
     public FbtReport Fbt;                    // FBTcal: ready / holding the pose / what is in the way, the day's calibrations (Sys/FbtWatch.cs; null = not watched)
     public PrinterReport Printer;            // the 3D printer: its print, temperatures, camera picture (Sys/BambuLink.cs; null = not watched)
     public UnityReport Unity;                // Unity's VRChat build / upload now, today's (Sys/UnityLink.cs; null = not listened to)
+    public MemoryGuard Memory;               // the commit limit, what is left, what uses the most (Sys/MemoryGuard.cs; null = the guard is off)
     public SessionRecap Recap;           // the last session's recap (the recap widget; null = none yet)
     public TodayLog.Snapshot Today;      // the day in VRChat, while the opened recap shows Today (Sys/TodayLog.cs; null = not read)
     public LumosLink Lamp;               // the room light through Lumos (Sys/RoomLights.cs; null = none)
@@ -209,6 +210,7 @@ public sealed partial class WristPanel : IPointerTarget, IDisposable
         if (FbtChanged(d)) _dirty = true;            // FBTcal: its state changed (WristFbt.cs)
         if (PrinterChanged(d)) _dirty = true;        // the printer: its words changed, a new picture where it shows (WristPrinter.cs)
         if (UnityChanged(d)) _dirty = true;          // Unity: a build / upload step (WristUnity.cs)
+        if (MemoryChanged(d)) _dirty = true;         // the memory guard: low / ok, a new list of what uses the most (WristStack.cs)
         // motion is drawn at the headset's rate (it was 45 fps; laid-out text is kept now, a frame is ~1.5 ms)
         if (_dirty || now >= _nextDraw || Animating)
         {

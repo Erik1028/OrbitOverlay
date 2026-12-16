@@ -758,7 +758,7 @@ public sealed partial class WristPanel
                 StatusAero(d, new RectangleF(c.X, c.Bottom - 22, c.Width, 22));
                 break;
             }
-            case "system": System95Detail(c); break;
+            case "system": System95Detail(c, d); break;
             case "volume": Volume95Detail(c); break;
             case "mixer": Mixer95Detail(c); break;
             case "notifications": Notes95Detail(c, d); break;

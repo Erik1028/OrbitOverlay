@@ -377,6 +377,7 @@ public sealed partial class SettingsView
         // the first free spot); what went wrong (no room, it does not fit) over it
         if (sel?.Type == "buttons") GroupPicker(ui, sel, 222, PaletteY - 20);
         else if (sel?.Type == "avatar") AvatarPicker(ui, 222, PaletteY - 20);      // the avatar's buttons to pick (SettingsView.Avatar.cs)
+        else if (sel?.Type == WatchStack.Kind) StackPicker(ui, sel, 222, PaletteY - 20);     // what the smart stack may show (SettingsView.Stack.cs)
         else
         {
             // over the palette: its categories, and the search (typed in the desktop window); what went wrong in their place
@@ -816,6 +817,23 @@ public sealed partial class SettingsView
                                 on ? items.Count > 2 : items.Count < 6) && v != on)
                         {
                             if (v) items.Add(id); else items.Remove(id);
+                        }
+                    }
+                }
+                if (sel.Type == WatchStack.Kind)
+                {
+                    // what the smart stack may show: a check box each (the clock always; all checked = nothing written)
+                    var all = WatchStack.Choices;
+                    for (int i = 0; i < all.Length; i++)
+                    {
+                        string id = all[i];
+                        bool on = WatchStack.Shows(sel, id), v = on;
+                        if (ui.Check95(Ui.Id("we95.sk", i), 388 + i % 3 * 112, 348 + i / 3 * 16, id == "ram" ? "Low memory" : WatchWidgets.Find(id).Title95, ref v) && v != on)
+                        {
+                            var l = new List<string>((IEnumerable<string>)sel.Items ?? all);
+                            if (v) l.Add(id); else l.Remove(id);
+                            sel.Items = l.Count >= all.Length ? null : l;
+                            ui.Changed = true;
                         }
                     }
                 }

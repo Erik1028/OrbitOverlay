@@ -564,13 +564,40 @@ public sealed partial class WristPanel
             peak = MathF.Max(peak, v);
         }
         bool any = Stats.CpuCount > 0;
-        Facts(c.X + tx, "CPU", any ? Lang.F("avg {0:0}%", avg * 100) : "–", any ? Lang.F("peak {0:0}%", peak * 100) : "");
+        Facts(c.X + tx, "CPU", any ? _sdAvg.F("avg {0:0}%", MathF.Round(avg * 100)) : "–", any ? _sdPeak.F("peak {0:0}%", MathF.Round(peak * 100)) : "");
         Gauge(new RectangleF(c.X + half, c.Y - 6, gs, gs), rf, Bento.Level(rl, ramC), "wdsr", rv, ru, rv == "–" ? Bento.Faint : Bento.Level(rl, Bento.Text));
         float total = Stats.RamTotalGB, used = Stats.RamUsedGB;
         bool ram = total > 0 && used >= 0;
-        Facts(c.X + half + tx, "MEMORY", ram ? Lang.F("{0:0.0} GB free", total - used) : "–", ram ? Lang.F("of {0:0} GB", total) : "");
-        // the last minute of CPU load, in the CPU's purple (amber / red where it was high, the card's thresholds)
+        var mg = d.Memory;
+        if (mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0)         // the memory guard says low: the commit limit's numbers
+            Facts(c.X + half + tx, "MEMORY", _sdLeft.F("{0:0.0} GB left", mg.FreeGB), _sdLim.F("of {0:0} GB", mg.LimitGB));
+        else Facts(c.X + half + tx, "MEMORY", ram ? _sdFree.F("{0:0.0} GB free", total - used) : "–", ram ? _sdOf.F("of {0:0} GB", total) : "");
         var g = new RectangleF(c.X, c.Y + 150, c.Width, c.Height - 150);
+        // the memory opened: what uses the most of it in the graph's place (the memory guard's list), in the memory's blue
+        if (ramOpen)
+        {
+            MemoryViewAt = Clock.Now;
+            if (mg?.Top is { Length: > 0 } top)
+            {
+                CapText("USING THE MOST MEMORY", g.X, g.Y + 16, g.Width, Sub);
+                var lb = new RectangleF(g.X, g.Y + 26, g.Width, g.Height - 26);
+                int rows = Math.Min(top.Length, 4);
+                float rh = MathF.Min(40, lb.Height / 4);
+                for (int i = 0; i < rows; i++)
+                {
+                    float ry = lb.Y + i * rh;
+                    _p.Text(Ellipsize(top[i].Name, lb.Width - 110, SmallText, FontWeight.SemiBold), new RectangleF(lb.X, ry, lb.Width - 110, rh - 10), Bento.Text,
+                        SmallText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center);
+                    _p.Text(top[i].Text, new RectangleF(lb.Right - 110, ry, 110, rh - 10), Sub, SmallText, FontWeight.Normal, TextAlignment.Trailing,
+                        ParagraphAlignment.Center);
+                    var bar = new RectangleF(lb.X, ry + rh - 9, lb.Width, 4);
+                    _p.Fill(bar, Bento.Track, 2);
+                    _p.Fill(new RectangleF(bar.X, bar.Y, MathF.Max(4, bar.Width * Math.Clamp(top[i].Gb / MathF.Max(0.01f, top[0].Gb), 0, 1)), 4), ramC, 2);
+                }
+                return;
+            }
+        }
+        // the last minute of CPU load, in the CPU's purple (amber / red where it was high, the card's thresholds)
         CapText("CPU, LAST MINUTE", g.X, g.Y + 16, g.Width, Sub);
         var b = new RectangleF(g.X, g.Y + 28, g.Width, g.Height - 28);
         _p.Fill(new RectangleF(b.X, b.Bottom, b.Width, 1), Theme.WithAlpha(Theme.Border, 0.9f));
@@ -669,7 +696,7 @@ public sealed partial class WristPanel
                 Graph95(d.Vr, new RectangleF(c.X, c.Y, c.Width, c.Height - 30));
                 Status95(d, new RectangleF(c.X, c.Bottom - 26, c.Width, 24));
                 break;
-            case "system": System95Detail(c); break;
+            case "system": System95Detail(c, d); break;
             case "volume": Volume95Detail(c); break;
             case "mixer": Mixer95Detail(c); break;
             case "notifications": Notes95Detail(c, d); break;
@@ -833,7 +860,7 @@ public sealed partial class WristPanel
     }
 
     // System Monitor: the CPU over the last minute, and the memory
-    void System95Detail(RectangleF c)
+    void System95Detail(RectangleF c, PanelData d)
     {
         var g = new RectangleF(c.X, c.Y, c.Width, c.Height - 44);
         _p.Fill(g, Blk95);
@@ -847,12 +874,35 @@ public sealed partial class WristPanel
             float h = MathF.Max(1, MathF.Round(Stats.CpuHistory[idx] * gi.Height));
             _p.Fill(new RectangleF(MathF.Floor(gi.Right - (Stats.CpuCount - i) * step), gi.Bottom - h, MathF.Max(1, MathF.Ceiling(step) - 1), h), 0xFF00FF00);
         }
-        string cpuLabel = Stats.Cpu >= 0 ? Lang.F("CPU usage: {0:0}%", Stats.Cpu * 100) : Lang.T("CPU usage: --");
+        string cpuLabel = Stats.Cpu >= 0 ? _sd95Cpu.F("CPU usage: {0:0}%", MathF.Round(Stats.Cpu * 100)) : Lang.T("CPU usage: --");
         _p.Fill(new RectangleF(gi.X, gi.Y, _ui.Width95(cpuLabel) + 8, 15), Blk95);
         _ui.Text95(cpuLabel, new RectangleF(gi.X + 3, gi.Y + 1, 120, 13), 0xFF00FF00);
         float frac = Stats.RamTotalGB > 0 ? Stats.RamUsedGB / Stats.RamTotalGB : 0;
-        _ui.Text95(Stats.RamTotalGB > 0 ? Lang.F("Memory: {0:0.0} of {1:0} GB", Stats.RamUsedGB, Stats.RamTotalGB) : "Memory: --", new RectangleF(c.X, c.Bottom - 38, c.Width, 15));
-        _ui.Progress95(new RectangleF(c.X, c.Bottom - 20, c.Width, 16), frac, Navy95c);
+        var mg = d.Memory;
+        bool low = mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0;
+        // the memory opened: what uses the most, as Task Manager listed it, over the graph (the memory guard's list)
+        if (_open?.Type == "ram")
+        {
+            MemoryViewAt = Clock.Now;
+            if (mg?.Top is { Length: > 0 } top)
+            {
+                _p.Fill(gi, Blk95);
+                _ui.Text95(Lang.T("Using the most memory:"), new RectangleF(gi.X + 3, gi.Y + 2, gi.Width - 6, 13), 0xFF00FF00);
+                for (int i = 0; i < Math.Min(top.Length, 5); i++)
+                {
+                    var row = new RectangleF(gi.X + 3, gi.Y + 20 + i * 16, gi.Width - 6, 13);
+                    if (row.Bottom > gi.Bottom) break;
+                    _ui.Text95(top[i].Name, new RectangleF(row.X, row.Y, row.Width - 70, 13), 0xFF00FF00);
+                    _ui.Text95(top[i].Text, row, 0xFF00FF00, false, TextAlignment.Trailing);
+                }
+            }
+        }
+        if (low) frac = Math.Clamp(mg.UsedGB / mg.LimitGB, 0, 1);
+        _ui.Text95(low ? _sd95Low.Of((mg.FreeGB, mg.LimitGB), static v => Lang.F("Memory low: {0:0.0} GB left of {1:0} GB", v.Item1, v.Item2))
+            : Stats.RamTotalGB > 0 ? _sd95Mem.Of((Stats.RamUsedGB, Stats.RamTotalGB), static v => Lang.F("Memory: {0:0.0} of {1:0} GB", v.Item1, v.Item2)) : "Memory: --",
+            new RectangleF(c.X, c.Bottom - 38, c.Width, 15),
+            low ? 0xFF800000 : Blk95);
+        _ui.Progress95(new RectangleF(c.X, c.Bottom - 20, c.Width, 16), frac, low ? 0xFF800000 : Navy95c);
     }
 
     void Volume95Detail(RectangleF c)

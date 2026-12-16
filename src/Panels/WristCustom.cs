@@ -39,7 +39,7 @@ public sealed partial class WristPanel
     static bool Has(List<WatchWidget> list, string type)
     {
         if (list == null) return false;
-        foreach (var w in list) if (w?.Type == type) return true;      // a hand-edited list can hold a null
+        foreach (var w in list) if (w?.Type == type || WatchStack.Covers(w, type)) return true;      // a hand-edited list can hold a null (a stack: WristStack.cs)
         foreach (var w in list) if (w?.Children != null && WatchFolders.Has(w.Children, type)) return true;     // in a folder there (WristFolder.cs)
         return false;
     }
@@ -655,6 +655,17 @@ public sealed partial class WristPanel
             long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int id = Wid(w);
             var target = WatchWidgets.Rect(w, false, grid);
+            // the smart stack draws what it shows - that widget at its place, the stack's id (WristStack.cs)
+            WatchWidget stack = null, stackPrev = null;
+            float stackSlide = 1;
+            if (w.Type == WatchStack.Kind)
+            {
+                stack = w;
+                StackWheel(stack, target, Clock.Now);                    // (the stick over it flips)
+                w = StackShown(stack, d, Clock.Now, out stackPrev, out stackSlide);
+                k = WatchWidgets.Find(w.Type);
+                if (k == null) continue;
+            }
             // spring to a new place (the editor moved / resized it); a new one pops in
             string kx = Ui.Id("wax", id), ky = Ui.Id("way", id), kw = Ui.Id("waw", id), kh = Ui.Id("wah", id), ks = Ui.Id("was", id);
             if (popIn && _layoutSeen && !_ui.HasSpring(ks)) _ui.SpringFrom(ks, 0.4f);
@@ -712,7 +723,10 @@ public sealed partial class WristPanel
                 // pressed: a ripple from the laser (Ui.Ripple) - on the card, under what it shows (over it, it greyed the text)
                 _ui.Ripple(Ui.Id("wco", id), r, CardRadius, Theme.Mix(Bento.Cur.Fill0, Bento.Cur.Fill1, 0.5f));
                 CardTap(id, w, k, r);
-                Widget(i, id, w, k, r, d, now);
+                if (stack != null && ReferenceEquals(_open, w)) _openTransient = w;      // (its opened view: the shown widget's)
+                if (stackPrev != null) StackSlideDraw(i, id, stackPrev, w, k, r, d, now, stackSlide);
+                else Widget(i, id, w, k, r, d, now);
+                if (stack != null) StackDots(stack, r, Clock.Now);
             }
             if (veil > 0.004f) _p.Fill(r, Theme.WithAlpha(0x10FFFFFF, veil), CardRadius);      // hover / press: a light veil
             if (Theme.Cyber) CyCardEnd(id, r);              // Cyber: the boot's lines, a scan sweep
@@ -832,13 +846,18 @@ public sealed partial class WristPanel
                 float c = Stats.Cpu;
                 return (c, c < 0 ? "–" : _rdCpu.Of(c, static f => $"{f * 100:0}%"), "CPU", Lang.T("total load"), CpuLevel(c));
             default:
+                // the memory guard says low: what is left of the commit limit (the RAM and the page file), amber / red (Sys/MemoryGuard.cs)
+                var mg = d.Memory;
+                if (mg != null && mg.Level != MemLevel.Ok && mg.LimitGB > 0)
+                    return (Math.Clamp(mg.UsedGB / mg.LimitGB, 0, 1), _rdMemFree.Of(mg.FreeGB, static f => $"{f:0.0}"), "GB",
+                        _rdMemLim.F("left of {0:0} GB", mg.LimitGB), mg.Level == MemLevel.Critical ? StatLevel.Bad : StatLevel.Warn);
                 float used = Stats.RamUsedGB, total = Stats.RamTotalGB;
                 return (used < 0 || total <= 0 ? -1 : used / total, used < 0 ? "–" : _rdRam.Of(used, static f => $"{f:0.0}"), "GB",
                     total > 0 ? _rdRamT.F("of {0:0} GB", total) : Lang.T("in use"), RamLevel(used, total));
         }
     }
 
-    Lang.Memo<float> _rdFps, _rdHz, _rdRp, _rdMs, _rdBudget, _rdVram, _rdVt, _rdCpu, _rdRam, _rdRamT, _rdCpuMs;
+    Lang.Memo<float> _rdFps, _rdHz, _rdRp, _rdMs, _rdBudget, _rdVram, _rdVt, _rdCpu, _rdRam, _rdRamT, _rdCpuMs, _rdMemFree, _rdMemLim;
 
     // the 95 face's form of a reading: its colour Orbit's amber / red when it matters
     (float frac, string value, string unit, string caption, uint tint) StatInfo(string id, PanelData d)
@@ -2580,7 +2599,17 @@ public sealed partial class WristPanel
             if (k == null) continue;
             int id = Wid(w);
             var r = WatchWidgets.Rect(w, true, grid);
-            CardTap(id, w, k, r);
+            if (w.Type == WatchStack.Kind)
+            {
+                var stack = w;
+                StackWheel(stack, r, Clock.Now);
+                w = StackShown(stack, d, Clock.Now, out _, out _);       // (the smart stack's pick: WristStack.cs)
+                k = WatchWidgets.Find(w.Type);
+                if (k == null) continue;
+                CardTap(id, w, k, r);
+                if (ReferenceEquals(_open, w)) _openTransient = w;
+            }
+            else CardTap(id, w, k, r);
             if (k.Id == "folder") { Folder95Widget(w, k, r, d, id); continue; }     // each style's folder (WristFolder95.cs)
             if (SkinWidget(w, k, r, d, id)) continue;        // a style's own widget (ScreenHooks.cs)
             if (k.Button) { Button95Widget(id, w, k, r, d); continue; }

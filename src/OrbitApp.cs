@@ -2654,6 +2654,7 @@ public sealed partial class OrbitApp : IOrbitHost, IDisposable
         _fbt.Dispose();
         _printer.Dispose();
         _unity.Dispose();
+        _memory.Dispose();
         _slime.Dispose();
         _weather.Dispose();
         _lumos.Dispose();

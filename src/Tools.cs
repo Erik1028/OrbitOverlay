@@ -164,6 +164,7 @@ static partial class Tools
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "fbtcal") return FbtViewTools.Only(wrist, data, cfg, painter, gpu, dir);  // the FBTcal widget (FbtTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "printer") return PrinterViewTools.Only(wrist, data, cfg, painter, gpu, dir);     // the printer widget (PrinterTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "unity") return UnityViewTools.Only(wrist, data, cfg, painter, gpu, dir);         // the Unity widget (UnityTest.cs)
+        if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "stack") return StackViewTools.Only(wrist, data, cfg, painter, gpu, dir);         // the smart stack (StackTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "backdrops") return BackdropsOnly(cfg, painter, gpu, dir);    // theater's backdrops (ToolsBackdrops.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "citylife") return CityLifeOnly(cfg, painter, gpu, dir);     // Cyber's night city alive (CityLifeTest.cs)
         if (Environment.GetEnvironmentVariable("ORBIT_SNAP_ONLY") == "ambilight") return AmbilightOnly(cfg, painter, gpu, dir);     // theater's glow (AmbilightTest.cs)
@@ -678,6 +679,8 @@ static partial class Tools
             PrinterViewTools.Run(wrist, data, cfg, gpu, dir, tag);            // the printer widget and opened, on made-up reports
             if (tag == "") UnityViewTools.DataChecks(dir);                     // the bridge's messages, the build card's wait, the cards, UDP on a port of its own
             UnityViewTools.Run(wrist, data, cfg, gpu, dir, tag);              // the Unity widget and opened, on made-up reports
+            if (tag == "") StackViewTools.DataChecks(wrist, data, cfg);       // the smart stack's pick, its kinds counted as on the page
+            StackViewTools.Run(wrist, data, cfg, gpu, dir, tag);              // the smart stack showing a print, a failed build, the clock
             // gallery 0's media widget (cells 0-2, row 2): a tap on its card, away from its button
             wcfg.Widgets = Gallery(0);
             wrist.Settle();
@@ -864,6 +867,18 @@ static partial class Tools
         Settled();
         surf.SavePng(gpu, Path.Combine(dir, "settings_wrist_editor_analog.png"));
         Log.Info($"editor: the analog clock's design {analogW.Variant} (want station)");
+        // the smart stack selected: what it may show, a chip each under the watch (SettingsView.Stack.cs) - Unity off, then on again (stored as none)
+        wcfg.Widgets = new List<WatchWidget> { new() { Type = WatchStack.Kind, X = 0, Y = 0, W = 2, H = 1 }, new() { Type = "battery", X = 2, Y = 0, W = 2, H = 1 } };
+        var stackW = wcfg.Widgets[0];
+        Settled();
+        ClickCell(0, 0, 2, 1);
+        var unityChip = new System.Numerics.Vector2(222 + 1 * 122 + 58, SettingsView.PaletteY - 20 + 22 + 38 + 17);       // (Choices: Unity the 6th)
+        ClickM(unityChip.X, unityChip.Y);
+        Settled();
+        surf.SavePng(gpu, Path.Combine(dir, "settings_wrist_editor_stack.png"));
+        bool stackOff = stackW.Items != null && !stackW.Items.Contains("unity") && stackW.Items.Count == WatchStack.Choices.Length - 1;
+        ClickM(unityChip.X, unityChip.Y);
+        Log.Info($"editor: the smart stack's Unity chip off {stackOff} (want True), on again stored as none {stackW.Items == null} (want True)");
         view.EditingWatch = false;
         wcfg.Face = face0;
         wcfg.Widgets = null;
@@ -884,6 +899,7 @@ static partial class Tools
         FbtViewTools.PreviewSheet(dir);                    // fbt_preview.png: the FBTcal widget in every style
         PrinterViewTools.PreviewSheet(dir);                // printer_preview.png: the printer widget in every style
         UnityViewTools.PreviewSheet(dir);                  // unity_preview.png: the Unity widget in every style
+        StackViewTools.PreviewSheet(dir);                  // stack_preview.png: the smart stack in every style
         WeatherViewTools.SettingsChecks(view, ui, surf, ptr, painter, gpu, cfg, wrist, data, dir);     // its place and units in the settings
         ExtrasRun(wrist, kb, view, panelView, ui, surf, ptr, painter, gpu, cfg, data, host, dir);     // 1.14: alerts, B / Y twice, per game, share (ToolsExtras.cs)
         OverlapRun(wrist, kb, view, ui, surf, ptr, painter, cfg, data, gpu, dir);       // controls crossing each other, every tab in every style (ToolsOverlap.cs)
@@ -1037,6 +1053,16 @@ static partial class Tools
             Click95W(518, 344 + MathF.Floor(rowH / 2));   // "2 x 1" (the first)
             ptr.Leave(); Frame95W();
             Log.Info($"{sk.Tag} editor: a 1x1 time (modern-only) selected, still {was} (want 1x1); picked 2 x 1 in the size box: {t11.W}x{t11.H} (want 2x1)");
+            // the smart stack selected: its check boxes - Unity off (the 6th: third of the second row), then on again (stored as none)
+            wcfg.Widgets = new List<WatchWidget> { new() { Type = WatchStack.Kind, X = 0, Y = 0, W = 2, H = 1 }, new() { Type = "battery", X = 2, Y = 0, W = 2, H = 1 } };
+            var st95 = wcfg.Widgets[0];
+            Click95W(31 + 4 + 50, 82 + 4 + 25);
+            Click95W(388 + 2 * 112 + 6, 348 + 16 + 6);
+            ptr.Leave(); Frame95W();
+            surf.SavePng(gpu, Path.Combine(dir, $"settings_wrist_editor_stack{tag}.png"));
+            bool st95Off = st95.Items != null && !st95.Items.Contains("unity");
+            Click95W(388 + 2 * 112 + 6, 348 + 16 + 6);
+            Log.Info($"{sk.Tag} editor: the smart stack's Unity box off {st95Off} (want True), on again stored as none {st95.Items == null} (want True)");
             view.EditingWatch = false;
             TheaterShots(tag);
             PanelShots(tag);

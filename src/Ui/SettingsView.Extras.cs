@@ -26,7 +26,7 @@ public sealed partial class SettingsView
     {
         var cur = C.General.Alerts;
         var a = cur == null ? new AlertsConfig()
-            : new AlertsConfig { Battery = cur.Battery, BatteryPct = cur.BatteryPct, Fps = cur.Fps, FpsPct = cur.FpsPct, Hot = cur.Hot, HotC = cur.HotC };
+            : new AlertsConfig { Battery = cur.Battery, BatteryPct = cur.BatteryPct, Fps = cur.Fps, FpsPct = cur.FpsPct, Hot = cur.Hot, HotC = cur.HotC, Memory = cur.Memory };
         change(a);
         C.General.Alerts = a.IsDefault ? null : a;
         _h.Cfg.MarkDirty();

@@ -122,6 +122,9 @@ public static class WatchWidgets
         // Unity's VRChat build and upload (Erik 11-28 "3 is"): building, uploading and how far, done or failed; today's; the cards come
         // without it too (Sys/UnityLink.cs - the bridge in the Unity project tells; WristUnity.cs)
         new("unity", "Unity", "Unity", WristPanel.UnityKindIcon, W95Icons.Id.Hourglass, new[] { (1, 1), (2, 1), (2, 2) }, 1),
+        // the smart stack (Erik 12-12, as the Apple Watch's): one card showing what matters now - a timer, a print, a Unity build or
+        // upload, a stopwatch, the song; else the clock (WristStack.cs)
+        new("stack", "Smart stack", "Smart Stack", WristPanel.StackKindIcon, W95Icons.Id.Layouts, new[] { (2, 1) }, 0),
     };
 
     // what the editor offers: the dock only when Hexpad is there (set by the app)
@@ -137,7 +140,7 @@ public static class WatchWidgets
     public static readonly string[] Categories = { "Time", "System", "Media", "VRChat", "Controls", "More" };
     public static int CategoryOf(string id) => id switch
     {
-        "time" or "date" or "calendar" or "analog" or "timer" or "stopwatch" or "session" => 0,
+        "time" or "date" or "calendar" or "analog" or "timer" or "stopwatch" or "session" or "stack" => 0,
         "perf" or "graph" or "fps" or "reproj" or "gpu" or "cputime" or "vram" or "cpu" or "ram" or "battery" or "temps" or "slimevr" or "net" or "printer" => 1,
         "media" or "volume" or "mixer" or "mic" => 2,
         "room" or "notifications" or "status" or "friends" or "recap" or "photo" or "memory" or "avatar" or "camera" or "fbtcal" or "unity" => 3,
@@ -448,6 +451,7 @@ public static class WatchWidgets
         ["fbtcal"] = new[] { M, S, L },
         ["printer"] = new[] { M, S, L },
         ["unity"] = new[] { M, S, L },
+        ["stack"] = new[] { M },
     };
     static readonly Dictionary<string, (int W, int H)[]> _derived43 = new();
 
@@ -599,7 +603,7 @@ public static class WatchPages
         {
             var l = Widgets(c, i);
             if (l == null) continue;
-            foreach (var w in l) if (w?.Type == type) return true;
+            foreach (var w in l) if (w?.Type == type || WatchStack.Covers(w, type)) return true;     // (a smart stack: each kind it shows)
             foreach (var w in l) if (w?.Children != null && WatchFolders.Has(w.Children, type)) return true;      // in a folder
         }
         return false;

@@ -2332,6 +2332,26 @@ static class Hu
         ("{0} - see Unity's console.", "{0} - nézd meg a Unity konzolját."),
         ("Uploaded to VRChat", "Feltöltve a VRChatre"),
         ("Upload failed", "Nem sikerült a feltöltés"),
+        // ---- the smart stack (WristStack.cs) ----
+        ("Smart stack", "Intelligens köteg"),
+        ("Smart Stack", "Intelligens köteg"),
+        ("Low memory", "Kevés memória"),
+        ("Shows these when they matter, else the clock", "Ezeket mutatja, amikor számítanak, különben az órát"),
+        // ---- the memory guard (Sys/MemoryGuard.cs) ----
+        ("Memory almost gone: {0:0.0} GB left", "Elfogy a memória: {0:0.0} GB maradt"),
+        ("Memory running low: {0:0.0} GB left", "Kevés a memória: {0:0.0} GB maradt"),
+        ("Using the most: {0}", "A legtöbbet használja: {0}"),
+        ("Of {0:0} GB (RAM and page file). Programs crash when it runs out.", "A {0:0} GB-ból (RAM és lapozófájl). Ha elfogy, a programok összeomlanak."),
+        ("left of {0:0} GB", "maradt a {0:0} GB-ból"),
+        ("{0:0.0} GB left", "{0:0.0} GB maradt"),
+        ("USING THE MOST MEMORY", "A LEGTÖBB MEMÓRIÁT HASZNÁLJA"),
+        ("Using the most memory", "A legtöbb memóriát használja"),
+        ("Using the most memory:", "A legtöbb memóriát használja:"),
+        ("Memory Usage", "Memóriahasználat"),
+        ("Commit Charge (GB)", "Véglegesített memória (GB)"),
+        ("Limit", "Korlát"),
+        ("Remaining", "Maradék"),
+        ("Memory low: {0:0.0} GB left of {1:0} GB", "Kevés a memória: {0:0.0} GB maradt a {1:0} GB-ból"),
 
     };
 }

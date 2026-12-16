@@ -3,6 +3,15 @@
 This file is built into the app: after an update, the "What's new" window shows every section newer than the
 version you came from. Format: "## <version> | <title>", then "- " points (an indented line continues a point).
 
+## 1.21.0 | Smart stack and the memory guard
+- New widget: Smart stack - one 2x1 card that shows what matters now, like the Apple Watch's: memory running out, a timer that
+  rang, a print that failed or paused, a Unity build or upload that failed (at once); then a print under way, Unity building or
+  uploading, a timer or the stopwatch running, the song playing; else the clock. A tap opens what it shows; the stick over it flips
+  through them. Pick what it may show in the watch editor.
+- Memory guard: when Windows' memory - the RAM and the page file together - is about to run out (then VRChat, SteamVR and Unity
+  crash at once), a card and a buzz in VR say how much is left and what uses the most. The memory widget turns amber / red and
+  shows what is left; its opened view lists what uses the most memory. On by default.
+
 ## 1.20.1 | Steam Frame: the trigger clicks at a light pull
 - On the Steam Frame's controllers the trigger clicks half-way, as in the SteamVR dashboard, and the grip grabs at a firm squeeze -
   1.20.0 needed the trigger pulled all the way, hard.
